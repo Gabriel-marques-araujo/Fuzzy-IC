@@ -1,0 +1,20 @@
+{
+  "MRE_Mamdani_pct": 29.11079389400599,
+  "MRE_Sugeno_pct": 28.70319263447392,
+  "nonmonotonic_step_count": 222,
+  "monotonicity_note": "Negative finite differences occur along temperature transitions from 900 to 1000 C for both models; none were found along pressure in the evaluated grid.",
+  "base_tests": 10,
+  "grid_shape": [
+    10,
+    10
+  ],
+  "matrix_rows": "temperature",
+  "matrix_columns": "pressure",
+  "rule_consequent_constants_m3s": [
+    0.4,
+    0.9,
+    1.5,
+    2.2,
+    2.8
+  ]
+}
