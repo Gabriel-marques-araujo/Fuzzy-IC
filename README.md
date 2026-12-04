@@ -6,7 +6,7 @@ Implementação e análise de controladores Mamdani e Sugeno de ordem zero para 
 
 ## Requisitos
 
-- Python 3.10 ou superior.
+- Python >= 3.10.
 - [uv](https://docs.astral.sh/uv/) para criar o ambiente com as dependências fixadas em `uv.lock`.
 
 ## Execução
