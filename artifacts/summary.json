@@ -205,6 +205,52 @@
       }
     }
   },
+  "parametric_tnorm": {
+    "Mamdani": {
+      "yager_p2": {
+        "media_absoluta": 0.02185171353945846,
+        "maximo_absoluto": 0.430189321452505,
+        "rms": 0.06801182954145223,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "yager_p4": {
+        "media_absoluta": 0.009143160674678399,
+        "maximo_absoluto": 0.13315801356391566,
+        "rms": 0.02678760616783422,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "casos_base": {
+        "yager_p2_diferenca_absoluta_media_m3s": 0.022039422246861406,
+        "yager_p4_diferenca_absoluta_media_m3s": 0.007589221048984041,
+        "casos_yager_p2_diferenca_ate_0_01_m3s": 7,
+        "casos_yager_p4_diferenca_ate_0_01_m3s": 7
+      }
+    },
+    "Sugeno": {
+      "yager_p2": {
+        "media_absoluta": 0.023327360149081603,
+        "maximo_absoluto": 0.4994826444058815,
+        "rms": 0.07529988200358488,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "yager_p4": {
+        "media_absoluta": 0.00970045417931772,
+        "maximo_absoluto": 0.14895997888647905,
+        "rms": 0.026485379519710313,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "casos_base": {
+        "yager_p2_diferenca_absoluta_media_m3s": 0.025095771729626327,
+        "yager_p4_diferenca_absoluta_media_m3s": 0.00887371457331163,
+        "casos_yager_p2_diferenca_ate_0_01_m3s": 6,
+        "casos_yager_p4_diferenca_ate_0_01_m3s": 7
+      }
+    }
+  },
   "defuzzification": {
     "MOM": {
       "diferenca_media_m3s": 0.06026035910857807,
@@ -237,6 +283,32 @@
       "maior_queda_m3s": 0.02027779353486281,
       "queda_media_m3s": 0.0033362909511284876,
       "violacoes_T_e_P_crescentes": 0,
+      "maior_queda_conjunta_m3s": 0.0
+    }
+  },
+  "joint_monotonicity": {
+    "Mamdani": {
+      "malha": [
+        41,
+        41
+      ],
+      "passos_de_queda_em_T": 111,
+      "passos_de_queda_em_P": 0,
+      "violacoes_T_e_P_crescentes": 0,
+      "maior_queda_em_T_m3s": 0.015991039740737456,
+      "maior_queda_em_P_m3s": 0.0,
+      "maior_queda_conjunta_m3s": 0.0
+    },
+    "Sugeno": {
+      "malha": [
+        41,
+        41
+      ],
+      "passos_de_queda_em_T": 111,
+      "passos_de_queda_em_P": 0,
+      "violacoes_T_e_P_crescentes": 0,
+      "maior_queda_em_T_m3s": 0.02027779353486281,
+      "maior_queda_em_P_m3s": 0.0,
       "maior_queda_conjunta_m3s": 0.0
     }
   },

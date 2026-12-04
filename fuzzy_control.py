@@ -6,7 +6,9 @@ pertinência; nove regras combinam antecedentes pelo operador E escolhido.
 Mamdani agrega conjuntos de saída e usa centróide numérico em 1.201 pontos,
 enquanto Sugeno calcula a média ponderada de consequentes constantes (m³/s).
 O programa gera tabelas, gráficos e análise textual a partir dos mesmos
-resultados, sem alterar os parâmetros dos controladores de referência.
+resultados, sem alterar os parâmetros dos controladores de referência. A
+sensibilidade também cobre a t-norma paramétrica de Yager e uma checagem densa
+de monotonicidade conjunta.
 
 Execução: uv run --locked python fuzzy_control.py
 """
@@ -167,13 +169,16 @@ def consequent_sets(vazao: np.ndarray) -> np.ndarray:
     )
 
 
-def and_operator(a: float, b: float, operador: str) -> float:
+def and_operator(
+    a: float, b: float, operador: str, param: float | None = None
+) -> float:
     """Combina dois graus de pertinência usando uma t-norma selecionada.
 
     Parâmetros:
         a: Primeiro grau de pertinência, adimensional, entre 0 e 1.
         b: Segundo grau de pertinência, adimensional, entre 0 e 1.
-        operador: ``min``, ``product`` ou ``lukasiewicz``.
+        operador: ``min``, ``product``, ``lukasiewicz`` ou ``yager``.
+        param: Parâmetro positivo da t-norma de Yager; usa 2,0 quando omitido.
 
     Retorno:
         Força de ativação adimensional entre 0 e 1.
@@ -182,6 +187,14 @@ def and_operator(a: float, b: float, operador: str) -> float:
         return a * b
     if operador == "lukasiewicz":
         return max(0.0, a + b - 1.0)
+    if operador == "yager":
+        p = 2.0 if param is None else float(param)
+        if p <= 0:
+            raise ValueError("O parâmetro da t-norma de Yager deve ser positivo")
+        return max(
+            0.0,
+            1.0 - ((1.0 - a) ** p + (1.0 - b) ** p) ** (1.0 / p),
+        )
     if operador != "min":
         raise ValueError(f"Operador E desconhecido: {operador}")
     return min(a, b)
@@ -192,14 +205,16 @@ def mamdani(
     pressao_atm: float,
     operador: str = "min",
     defuzzificacao: str = "centroid",
+    param: float | None = None,
 ) -> float:
     """Avalia o controlador Mamdani para uma entrada de temperatura e pressão.
 
     Parâmetros:
         temperatura_c: Temperatura da caldeira em graus Celsius.
         pressao_atm: Pressão da caldeira em atmosferas.
-        operador: Conectivo E: ``min``, ``product`` ou ``lukasiewicz``.
+        operador: Conectivo E: ``min``, ``product``, ``lukasiewicz`` ou ``yager``.
         defuzzificacao: ``centroid``, ``mom``, ``som`` ou ``lom``.
+        param: Parâmetro da t-norma de Yager, quando aplicável.
 
     Retorno:
         Vazão em m³/s; retorna NaN quando nenhuma regra ativa gera saída.
@@ -210,7 +225,9 @@ def mamdani(
     agregado = np.zeros_like(eixo_vazao)
     for i in range(3):
         for j in range(3):
-            forca = and_operator(float(temp[i]), float(pressao[j]), operador)
+            forca = and_operator(
+                float(temp[i]), float(pressao[j]), operador, param
+            )
             termo = conjuntos[RULES[i, j]]
             # Mantemos a implicação por mínimo para isolar o efeito do conectivo E.
             implicado = np.minimum(termo, forca)
@@ -232,13 +249,19 @@ def mamdani(
     return float(np.trapezoid(eixo_vazao * agregado, eixo_vazao) / area)
 
 
-def sugeno(temperatura_c: float, pressao_atm: float, operador: str = "min") -> float:
+def sugeno(
+    temperatura_c: float,
+    pressao_atm: float,
+    operador: str = "min",
+    param: float | None = None,
+) -> float:
     """Avalia o controlador Sugeno de ordem zero.
 
     Parâmetros:
         temperatura_c: Temperatura da caldeira em graus Celsius.
         pressao_atm: Pressão da caldeira em atmosferas.
-        operador: Conectivo E: ``min``, ``product`` ou ``lukasiewicz``.
+        operador: Conectivo E: ``min``, ``product``, ``lukasiewicz`` ou ``yager``.
+        param: Parâmetro da t-norma de Yager, quando aplicável.
 
     Retorno:
         Vazão em m³/s; retorna NaN quando a soma das ativações é nula.
@@ -248,7 +271,9 @@ def sugeno(temperatura_c: float, pressao_atm: float, operador: str = "min") -> f
     denominador = 0.0
     for i in range(3):
         for j in range(3):
-            forca = and_operator(float(temp[i]), float(pressao[j]), operador)
+            forca = and_operator(
+                float(temp[i]), float(pressao[j]), operador, param
+            )
             numerador += forca * float(V_CENTERS[RULES[i, j]])
             denominador += forca
     return float(numerador / denominador) if denominador > 1e-14 else float("nan")
@@ -761,6 +786,122 @@ def analyze_operators(ts: np.ndarray, ps: np.ndarray) -> dict[str, object]:
     return report
 
 
+def analyze_parametric_tnorm(
+    ts: np.ndarray, ps: np.ndarray
+) -> dict[str, object]:
+    """Compara a t-norma paramétrica de Yager com o mínimo na malha.
+
+    Parâmetros:
+        ts: Coordenadas de temperatura da malha em °C.
+        ps: Coordenadas de pressão da malha em atm.
+
+    Retorno:
+        Métricas de diferença em m³/s para os parâmetros p=2 e p=4, incluindo
+        cobertura de células definidas e contagem de regras ativas nos testes.
+    """
+    report: dict[str, object] = {}
+    comparison_rows: list[list[object]] = []
+    grid_rows: list[list[object]] = []
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        baseline = np.array([[fn(t, p, "min") for p in ps] for t in ts])
+        maps: dict[str, np.ndarray] = {}
+        report[model] = {}
+        for key, label, param in [
+            ("yager_p2", "Yager p=2", 2.0),
+            ("yager_p4", "Yager p=4", 4.0),
+        ]:
+            candidate = np.array(
+                [[fn(t, p, "yager", param=param) for p in ps] for t in ts]
+            )
+            diff = candidate - baseline
+            maps[f"{label} − mínimo"] = diff
+            report[model][key] = metricas(diff.ravel())
+            report[model][key]["celulas_sem_regra_ativa"] = int(
+                np.count_nonzero(~np.isfinite(candidate))
+            )
+        for test_id, (t, p, _) in enumerate(TESTS, start=1):
+            minimum = fn(t, p, "min")
+            yager_p2 = fn(t, p, "yager", param=2.0)
+            yager_p4 = fn(t, p, "yager", param=4.0)
+            comparison_rows.append(
+                [
+                    model,
+                    test_id,
+                    t,
+                    p,
+                    minimum,
+                    yager_p2,
+                    yager_p4,
+                    abs(yager_p2 - minimum),
+                    abs(yager_p4 - minimum),
+                ]
+            )
+        selected = [row for row in comparison_rows if row[0] == model]
+        report[model]["casos_base"] = {
+            "yager_p2_diferenca_absoluta_media_m3s": mean(
+                float(row[7]) for row in selected
+            ),
+            "yager_p4_diferenca_absoluta_media_m3s": mean(
+                float(row[8]) for row in selected
+            ),
+            "casos_yager_p2_diferenca_ate_0_01_m3s": sum(
+                float(row[7]) <= 0.01 for row in selected
+            ),
+            "casos_yager_p4_diferenca_ate_0_01_m3s": sum(
+                float(row[8]) <= 0.01 for row in selected
+            ),
+        }
+        plot_difference_maps(
+            OUT / f"operator_parametric_differences_{model.lower()}.png",
+            maps,
+            f"T-norma de Yager — {model}",
+        )
+        grid_rows.extend(
+            [
+                model,
+                t,
+                p,
+                baseline[i, j],
+                fn(t, p, "yager", param=2.0),
+                fn(t, p, "yager", param=4.0),
+                fn(t, p, "yager", param=2.0) - baseline[i, j],
+                fn(t, p, "yager", param=4.0) - baseline[i, j],
+            ]
+            for i, t in enumerate(ts)
+            for j, p in enumerate(ps)
+        )
+    write_csv(
+        "operator_parametric_grid.csv",
+        [
+            "Modelo",
+            "T_C",
+            "P_atm",
+            "Minimo_m3s",
+            "Yager_p2_m3s",
+            "Yager_p4_m3s",
+            "Dif_p2_minimo_m3s",
+            "Dif_p4_minimo_m3s",
+        ],
+        grid_rows,
+    )
+    write_csv(
+        "operator_parametric_base_tests.csv",
+        [
+            "Modelo",
+            "Teste",
+            "T_C",
+            "P_atm",
+            "Minimo_m3s",
+            "Yager_p2_m3s",
+            "Yager_p4_m3s",
+            "Dif_p2_minimo_m3s",
+            "Dif_p4_minimo_m3s",
+        ],
+        comparison_rows,
+    )
+    return report
+
+
 def analyze_defuzzification(ts: np.ndarray, ps: np.ndarray) -> dict[str, object]:
     """Compara MOM, SOM e LOM ao centróide nas células da matriz 10×10.
 
@@ -955,6 +1096,73 @@ def analyze_monotonicity(
     return report
 
 
+def analyze_joint_monotonicity() -> dict[str, object]:
+    """Avalia monotonicidade conjunta em uma malha densa 41×41.
+
+    Parâmetros:
+        Nenhum. Usa os universos de temperatura e pressão do módulo.
+
+    Retorno:
+        Contagens e magnitudes de quedas ao variar T, P e ambos simultaneamente,
+        em m³/s. Grava ``joint_monotonicity.csv`` e um mapa de diferenças.
+    """
+    dense_t = np.linspace(*T_RANGE, 41)
+    dense_p = np.linspace(*P_RANGE, 41)
+    rows: list[list[object]] = []
+    report: dict[str, object] = {}
+    maps: dict[str, np.ndarray] = {}
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        grid = np.array([[fn(t, p) for p in dense_p] for t in dense_t])
+        diff_t = grid[1:, :] - grid[:-1, :]
+        diff_p = grid[:, 1:] - grid[:, :-1]
+        joint = grid[1:, 1:] - grid[:-1, :-1]
+        for i in range(diff_t.shape[0]):
+            for j in range(diff_t.shape[1]):
+                if diff_t[i, j] < -1e-9:
+                    rows.append(
+                        [model, "Temperatura", dense_t[i], dense_p[j], diff_t[i, j]]
+                    )
+        for i in range(diff_p.shape[0]):
+            for j in range(diff_p.shape[1]):
+                if diff_p[i, j] < -1e-9:
+                    rows.append(
+                        [model, "Pressão", dense_t[i], dense_p[j], diff_p[i, j]]
+                    )
+        for i in range(joint.shape[0]):
+            for j in range(joint.shape[1]):
+                if joint[i, j] < -1e-9:
+                    rows.append(
+                        [
+                            model,
+                            "Temperatura+Pressão",
+                            dense_t[i],
+                            dense_p[j],
+                            joint[i, j],
+                        ]
+                    )
+        report[model] = {
+            "malha": [len(dense_t), len(dense_p)],
+            "passos_de_queda_em_T": int(np.sum(diff_t < -1e-9)),
+            "passos_de_queda_em_P": int(np.sum(diff_p < -1e-9)),
+            "violacoes_T_e_P_crescentes": int(np.sum(joint < -1e-9)),
+            "maior_queda_em_T_m3s": float(max(0.0, -float(np.min(diff_t)))),
+            "maior_queda_em_P_m3s": float(max(0.0, -float(np.min(diff_p)))),
+            "maior_queda_conjunta_m3s": float(max(0.0, -float(np.min(joint)))),
+        }
+        maps[model] = joint
+    write_csv(
+        "joint_monotonicity.csv",
+        ["Modelo", "Direcao", "Inicio_T_C", "Inicio_P_atm", "Delta_vazao_m3s"],
+        rows,
+    )
+    plot_difference_maps(
+        OUT / "joint_monotonicity_heatmaps.png",
+        maps,
+        "Diferença diagonal T+ e P+ — malha densa 41×41",
+    )
+    return report
+
+
 def analyze_stability(
     ts: np.ndarray, ps: np.ndarray, grids: dict[str, np.ndarray]
 ) -> dict[str, object]:
@@ -1123,7 +1331,9 @@ def write_analysis(summary: dict[str, object]) -> None:
     a = summary["base_tests"]
     e = summary["approximation"]
     f = summary["operators"]
+    pt = summary["parametric_tnorm"]
     h = summary["monotonicity"]
+    j = summary["joint_monotonicity"]
     i = summary["stability"]
     mam = a["Mamdani"]
     sug = a["Sugeno"]
@@ -1155,6 +1365,39 @@ def write_analysis(summary: dict[str, object]) -> None:
             f"{e['Sugeno']['diferenca_media_ponto_base_m3s']:.4f} |",
         ]
     )
+    parametric_table = "\n".join(
+        [
+            "| Modelo | Parâmetro | Média abs. (m³/s) | Máx. (m³/s) | RMS (m³/s) | Células sem regra |",
+            "|---|---:|---:|---:|---:|---:|",
+            f"| Mamdani | p=2 | {pt['Mamdani']['yager_p2']['media_absoluta']:.4f} | "
+            f"{pt['Mamdani']['yager_p2']['maximo_absoluto']:.4f} | "
+            f"{pt['Mamdani']['yager_p2']['rms']:.4f} | "
+            f"{pt['Mamdani']['yager_p2']['celulas_sem_regra_ativa']} |",
+            f"| Mamdani | p=4 | {pt['Mamdani']['yager_p4']['media_absoluta']:.4f} | "
+            f"{pt['Mamdani']['yager_p4']['maximo_absoluto']:.4f} | "
+            f"{pt['Mamdani']['yager_p4']['rms']:.4f} | "
+            f"{pt['Mamdani']['yager_p4']['celulas_sem_regra_ativa']} |",
+            f"| Sugeno | p=2 | {pt['Sugeno']['yager_p2']['media_absoluta']:.4f} | "
+            f"{pt['Sugeno']['yager_p2']['maximo_absoluto']:.4f} | "
+            f"{pt['Sugeno']['yager_p2']['rms']:.4f} | "
+            f"{pt['Sugeno']['yager_p2']['celulas_sem_regra_ativa']} |",
+            f"| Sugeno | p=4 | {pt['Sugeno']['yager_p4']['media_absoluta']:.4f} | "
+            f"{pt['Sugeno']['yager_p4']['maximo_absoluto']:.4f} | "
+            f"{pt['Sugeno']['yager_p4']['rms']:.4f} | "
+            f"{pt['Sugeno']['yager_p4']['celulas_sem_regra_ativa']} |",
+        ]
+    )
+    parametric_cases = (
+        "Nos dez casos, a diferença para o mínimo ficou em até 0,01 m³/s em "
+        f"{pt['Mamdani']['casos_base']['casos_yager_p2_diferenca_ate_0_01_m3s']} "
+        f"casos (p=2) e "
+        f"{pt['Mamdani']['casos_base']['casos_yager_p4_diferenca_ate_0_01_m3s']} "
+        f"(p=4) para Mamdani, e "
+        f"{pt['Sugeno']['casos_base']['casos_yager_p2_diferenca_ate_0_01_m3s']} e "
+        f"{pt['Sugeno']['casos_base']['casos_yager_p4_diferenca_ate_0_01_m3s']} "
+        "para Sugeno. Todas as células da malha permanecem com pelo menos uma "
+        "regra ativa."
+    )
     text = f"""# Análise dos controladores fuzzy
 
 Autores: Gabriel Marques e Pedro Otávio.
@@ -1172,7 +1415,9 @@ numérico em 1.201 pontos. Sugeno de ordem zero usa os mesmos antecedentes e
 consequentes constantes 0,4; 0,9; 1,5; 2,2; 2,8 m³/s, com saída dada pela média
 ponderada das ativações. A matriz 10×10 adota 10 pontos igualmente espaçados,
 incluindo os extremos (9 subintervalos). Os métodos MOM, SOM e LOM são comparados
-apenas no Mamdani, pois o Sugeno de ordem zero não possui defuzzificação.
+apenas no Mamdani, pois o Sugeno de ordem zero não possui defuzzificação. A
+sensibilidade ao conectivo E cobre mínimo, produto, Łukasiewicz e a t-norma
+paramétrica de Yager com p=2 e p=4.
 
 ## (a) Controladores e resultados de teste
 
@@ -1260,8 +1505,17 @@ definida (Mamdani) e {f["Sugeno"]["lukasiewicz"]["celulas_sem_regra_ativa"]}
 são excluídas das métricas e explicitamente contadas. CSVs com valores por
 célula/caso e mapas: `operator_comparison_grid.csv`, `operator_base_tests.csv` e
 `operator_differences_*.png`. O produto reduz continuamente ativações
-intermediárias. Este experimento cobre mínimo, produto e Łukasiewicz; não inclui
-uma família paramétrica de t-normas.
+intermediárias.
+
+A t-norma de Yager foi comparada ao mínimo com p=2 e p=4:
+
+{parametric_table}
+
+{parametric_cases}
+
+Resultados por célula e por teste: `operator_parametric_grid.csv` e
+`operator_parametric_base_tests.csv`; mapas em
+`operator_parametric_differences_*.png`.
 
 ## (g) Defuzzificação
 
@@ -1297,12 +1551,14 @@ pertinências de pressão, esse mínimo limita as regras de forma desigual; a
 mudança dos pesos relativos entre os consequentes Média-Baixa, Média e Média-Alta
 desloca a saída. Os perfis amostrados mostram quedas perto das bordas: entre
 900–911 °C em P=5 atm e 989–1000 °C em P=11 atm; no trecho central, as curvas
-ficam aproximadamente planas, inclusive no perfil P=8 atm. A
-contagem conjunta de vizinhos com T e P crescentes e vazão decrescente é
-{h["Mamdani"]["violacoes_T_e_P_crescentes"]}
-(Mamdani) e {h["Sugeno"]["violacoes_T_e_P_crescentes"]} (Sugeno). Essas quedas não
+ficam aproximadamente planas, inclusive no perfil P=8 atm. Na
+checagem conjunta em malha densa 41×41, a contagem de vizinhos com T e P
+crescentes e vazão decrescente é
+{j["Mamdani"]["violacoes_T_e_P_crescentes"]}
+(Mamdani) e {j["Sugeno"]["violacoes_T_e_P_crescentes"]} (Sugeno). Essas quedas não
 inviabilizam por si só o uso, mas a base deve ser ajustada caso monotonicidade seja
-requisito operacional. Curvas: `nonmonotonic_profiles.png`.
+requisito operacional. Curvas: `nonmonotonic_profiles.png`; checagem por eixos e
+mapa conjunto: `joint_monotonicity.csv` e `joint_monotonicity_heatmaps.png`.
 
 ## (i) Estabilidade e sensibilidade
 
@@ -1383,8 +1639,10 @@ def run() -> dict[str, object]:
     plot_memberships()
     approximation = analyze_nearby(ts, ps, grids, records)
     operators = analyze_operators(ts, ps)
+    parametric_tnorm = analyze_parametric_tnorm(ts, ps)
     defuzzification = analyze_defuzzification(ts, ps)
     monotonicity = analyze_monotonicity(ts, ps, grids)
+    joint_monotonicity = analyze_joint_monotonicity()
     stability = analyze_stability(ts, ps, grids)
     analyze_extrapolation()
     summary: dict[str, object] = {
@@ -1409,8 +1667,10 @@ def run() -> dict[str, object]:
         "base_test_records": records,
         "approximation": approximation,
         "operators": operators,
+        "parametric_tnorm": parametric_tnorm,
         "defuzzification": defuzzification,
         "monotonicity": monotonicity,
+        "joint_monotonicity": joint_monotonicity,
         "stability": stability,
     }
     (OUT / "summary.json").write_text(

@@ -15,7 +15,9 @@ numérico em 1.201 pontos. Sugeno de ordem zero usa os mesmos antecedentes e
 consequentes constantes 0,4; 0,9; 1,5; 2,2; 2,8 m³/s, com saída dada pela média
 ponderada das ativações. A matriz 10×10 adota 10 pontos igualmente espaçados,
 incluindo os extremos (9 subintervalos). Os métodos MOM, SOM e LOM são comparados
-apenas no Mamdani, pois o Sugeno de ordem zero não possui defuzzificação.
+apenas no Mamdani, pois o Sugeno de ordem zero não possui defuzzificação. A
+sensibilidade ao conectivo E cobre mínimo, produto, Łukasiewicz e a t-norma
+paramétrica de Yager com p=2 e p=4.
 
 ## (a) Controladores e resultados de teste
 
@@ -111,8 +113,22 @@ definida (Mamdani) e 4
 são excluídas das métricas e explicitamente contadas. CSVs com valores por
 célula/caso e mapas: `operator_comparison_grid.csv`, `operator_base_tests.csv` e
 `operator_differences_*.png`. O produto reduz continuamente ativações
-intermediárias. Este experimento cobre mínimo, produto e Łukasiewicz; não inclui
-uma família paramétrica de t-normas.
+intermediárias.
+
+A t-norma de Yager foi comparada ao mínimo com p=2 e p=4:
+
+| Modelo | Parâmetro | Média abs. (m³/s) | Máx. (m³/s) | RMS (m³/s) | Células sem regra |
+|---|---:|---:|---:|---:|---:|
+| Mamdani | p=2 | 0.0219 | 0.4302 | 0.0680 | 0 |
+| Mamdani | p=4 | 0.0091 | 0.1332 | 0.0268 | 0 |
+| Sugeno | p=2 | 0.0233 | 0.4995 | 0.0753 | 0 |
+| Sugeno | p=4 | 0.0097 | 0.1490 | 0.0265 | 0 |
+
+Nos dez casos, a diferença para o mínimo ficou em até 0,01 m³/s em 7 casos (p=2) e 7 (p=4) para Mamdani, e 6 e 7 para Sugeno. Todas as células da malha permanecem com pelo menos uma regra ativa.
+
+Resultados por célula e por teste: `operator_parametric_grid.csv` e
+`operator_parametric_base_tests.csv`; mapas em
+`operator_parametric_differences_*.png`.
 
 ## (g) Defuzzificação
 
@@ -150,12 +166,14 @@ pertinências de pressão, esse mínimo limita as regras de forma desigual; a
 mudança dos pesos relativos entre os consequentes Média-Baixa, Média e Média-Alta
 desloca a saída. Os perfis amostrados mostram quedas perto das bordas: entre
 900–911 °C em P=5 atm e 989–1000 °C em P=11 atm; no trecho central, as curvas
-ficam aproximadamente planas, inclusive no perfil P=8 atm. A
-contagem conjunta de vizinhos com T e P crescentes e vazão decrescente é
+ficam aproximadamente planas, inclusive no perfil P=8 atm. Na
+checagem conjunta em malha densa 41×41, a contagem de vizinhos com T e P
+crescentes e vazão decrescente é
 0
 (Mamdani) e 0 (Sugeno). Essas quedas não
 inviabilizam por si só o uso, mas a base deve ser ajustada caso monotonicidade seja
-requisito operacional. Curvas: `nonmonotonic_profiles.png`.
+requisito operacional. Curvas: `nonmonotonic_profiles.png`; checagem por eixos e
+mapa conjunto: `joint_monotonicity.csv` e `joint_monotonicity_heatmaps.png`.
 
 ## (i) Estabilidade e sensibilidade
 

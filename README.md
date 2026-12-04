@@ -59,7 +59,7 @@ A base de regras é:
 
 - E pelo mínimo; implicação pelo mínimo; agregação pelo máximo.
 - Defuzzificação pelo centróide numérico em 1.201 pontos no intervalo de vazão.
-- Nos experimentos de sensibilidade também compara produto algébrico e Łukasiewicz, além de MOM, SOM e LOM. Os métodos alternativos de defuzzificação são aplicados apenas ao Mamdani, pois o Sugeno de ordem zero não possui etapa de defuzzificação.
+- Nos experimentos de sensibilidade também compara produto algébrico, Łukasiewicz e a t-norma paramétrica de Yager (p = 2 e p = 4), além de MOM, SOM e LOM. Os métodos alternativos de defuzzificação são aplicados apenas ao Mamdani, pois o Sugeno de ordem zero não possui etapa de defuzzificação.
 
 ### Sugeno de ordem zero
 
@@ -73,7 +73,7 @@ A malha 10×10 usa 10 pontos igualmente espaçados, incluindo os extremos dos un
 
 ## Resultados principais
 
-Nos dez testes da Tabela 1, o MRE é **29,11% para Mamdani** e **28,70% para Sugeno**, diferença de 0,41 ponto percentual; cada modelo tem menor erro em cinco casos. A análise dos itens (a)–(j), os erros por caso, as medidas de sensibilidade e a localização dos saltos estão em [ANALISE.md](ANALISE.md) e `artifacts/summary.json`. Cada modelo apresenta 111 quedas pequenas de vazão na variação de temperatura entre 900–1000 °C e nenhuma queda ao variar pressão na malha avaliada. As previsões dos dez casos estão em `artifacts/base_tests.csv`.
+Nos dez testes da Tabela 1, o MRE é **29,11% para Mamdani** e **28,70% para Sugeno**, diferença de 0,41 ponto percentual; cada modelo tem menor erro em cinco casos. A análise dos itens (a)–(j), os erros por caso, as medidas de sensibilidade e a localização dos saltos estão em [ANALISE.md](ANALISE.md) e `artifacts/summary.json`. Cada modelo apresenta 111 quedas pequenas de vazão na variação de temperatura entre 900–1000 °C e nenhuma queda ao variar pressão na malha avaliada. A comparação também cobre a t-norma de Yager (p=2 e p=4) e uma checagem conjunta de monotonicidade em malha 41×41. As previsões dos dez casos estão em `artifacts/base_tests.csv`.
 
 ## Artefatos
 
@@ -86,9 +86,14 @@ Nos dez testes da Tabela 1, o MRE é **29,11% para Mamdani** e **28,70% para Sug
 | `artifacts/operator_base_tests.csv` | Operadores E nos dez testes e número de regras com força positiva |
 | `artifacts/operator_comparison_grid.csv` | Saídas por célula da malha para mínimo, produto e Łukasiewicz |
 | `artifacts/operator_differences_*.png` | Mapas produto−mínimo e Łukasiewicz−mínimo por modelo |
+| `artifacts/operator_parametric_grid.csv` | Saídas por célula para a t-norma de Yager com p=2 e p=4 |
+| `artifacts/operator_parametric_base_tests.csv` | T-norma de Yager nos dez testes, com diferenças para o mínimo |
+| `artifacts/operator_parametric_differences_*.png` | Mapas Yager−mínimo por modelo |
 | `artifacts/defuzzification_grid.csv` | Centróide, MOM, SOM e LOM nas 100 células |
 | `artifacts/defuzzification_profile.png` | Perfil de vazão por temperatura para pressão fixa |
 | `artifacts/nonmonotonic_regions.csv` | Passos não monotônicos na malha densa |
+| `artifacts/joint_monotonicity.csv` | Passos não monotônicos por eixo e na diagonal T+P em malha 41×41 |
+| `artifacts/joint_monotonicity_heatmaps.png` | Mapas da diferença diagonal T+P por modelo |
 | `artifacts/monotonicity_profiles.csv` e `nonmonotonic_profiles.png` | Curvas na região de transição e quedas por pressão |
 | `artifacts/stability.csv` | Perturbações de ±1% nos dez testes e classificação suave/sensível |
 | `artifacts/matrix_adjacent_differences.csv` | Diferenças finitas entre células vizinhas em T e P |
@@ -114,6 +119,8 @@ Fuzzy-IC/
     ├── defuzzification_grid.csv
     ├── defuzzification_profile.png
     ├── extrapolation.csv
+    ├── joint_monotonicity.csv
+    ├── joint_monotonicity_heatmaps.png
     ├── matrix_adjacent_differences.csv
     ├── matrix_mamdani.csv
     ├── matrix_sugeno.csv
@@ -126,6 +133,10 @@ Fuzzy-IC/
     ├── operator_comparison_grid.csv
     ├── operator_differences_mamdani.png
     ├── operator_differences_sugeno.png
+    ├── operator_parametric_base_tests.csv
+    ├── operator_parametric_differences_mamdani.png
+    ├── operator_parametric_differences_sugeno.png
+    ├── operator_parametric_grid.csv
     ├── stability.csv
     ├── stability_adjacent_heatmaps.png
     ├── summary.json
