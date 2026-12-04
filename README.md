@@ -29,17 +29,47 @@ O programa usa os dez pares de entrada e valores esperados da Tabela 1 do enunci
 
 As entradas são temperatura [800, 1200] °C e pressão [4, 12] atm; a saída é vazão [0, 3] m³/s. A arquitetura tem fuzzificação, inferência, agregação e defuzzificação, usando os conjuntos e nove regras apresentados no enunciado.
 
+### Descrição formal
+
+Universos de discurso: \(T \in [800, 1200]\) °C, \(P \in [4, 12]\) atm e \(V \in [0, 3]\) m³/s. As funções de pertinência adotadas são:
+
+| Variável | Termo | Tipo | Parâmetros |
+|---|---|---|---|
+| Temperatura | Baixa | Trapezoidal | (800, 800, 850, 900) |
+| Temperatura | Média | Triangular | (850, 950, 1050) |
+| Temperatura | Alta | Trapezoidal | (1000, 1050, 1200, 1200) |
+| Pressão | Baixa | Gaussiana | c = 4, σ = 1 |
+| Pressão | Média | Gaussiana | c = 8, σ = 1,5 |
+| Pressão | Alta | Gaussiana | c = 12, σ = 1 |
+| Vazão | Baixa | Trapezoidal | (0, 0, 0,5, 0,8) |
+| Vazão | Média baixa | Triangular | (0,5, 0,9, 1,3) |
+| Vazão | Média | Triangular | (1,0, 1,5, 2,0) |
+| Vazão | Média alta | Triangular | (1,7, 2,2, 2,6) |
+| Vazão | Alta | Trapezoidal | (2,3, 2,6, 3,0, 3,0) |
+
+A base de regras é:
+
+| T \ P | Pressão baixa | Pressão média | Pressão alta |
+|---|---|---|---|
+| Temperatura baixa | Vazão baixa | Vazão média baixa | Vazão média |
+| Temperatura média | Vazão média baixa | Vazão média | Vazão média alta |
+| Temperatura alta | Vazão média | Vazão média alta | Vazão alta |
+
 ### Mamdani
 
 - E pelo mínimo; implicação pelo mínimo; agregação pelo máximo.
 - Defuzzificação pelo centróide numérico em 1.201 pontos no intervalo de vazão.
-- Nos experimentos de sensibilidade também compara produto algébrico e Łukasiewicz, além de MOM, SOM e LOM.
+- Nos experimentos de sensibilidade também compara produto algébrico e Łukasiewicz, além de MOM, SOM e LOM. Os métodos alternativos de defuzzificação são aplicados apenas ao Mamdani, pois o Sugeno de ordem zero não possui etapa de defuzzificação.
 
 ### Sugeno de ordem zero
 
 - Usa os mesmos antecedentes e a mesma base de regras.
-- Consequentes constantes: 0,4; 0,9; 1,5; 2,2 e 2,8 m³/s.
-- Saída calculada pela média ponderada das constantes pelas ativações.
+- Consequentes constantes: 0,4; 0,9; 1,5; 2,2 e 2,8 m³/s, escolhidos próximos dos centros/centróides dos conjuntos de vazão correspondentes.
+- Saída calculada pela média ponderada das constantes pelas ativações: \(y = \sum \alpha_{ij} c_{ij} / \sum \alpha_{ij}\).
+
+### Convenção da matriz
+
+A malha 10×10 usa 10 pontos igualmente espaçados, incluindo os extremos dos universos (800/1200 °C e 4/12 atm). Isso corresponde a 9 subintervalos e preserva as bordas do domínio na avaliação experimental.
 
 ## Resultados principais
 
@@ -71,7 +101,7 @@ Nos dez testes da Tabela 1, o MRE é **29,11% para Mamdani** e **28,70% para Sug
 ## Estrutura
 
 ```text
-FuzzyIC/
+Fuzzy-IC/
 ├── ANALISE.md
 ├── README.md
 ├── fuzzy_control.py

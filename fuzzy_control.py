@@ -1164,6 +1164,16 @@ CSVs de `artifacts/`. O mapeamento segue as funções de pertinência e regras
 transcritas do enunciado. O MRE usa erro relativo absoluto médio sobre os dez alvos
 da Tabela 1.
 
+## Modelos implementados
+
+As variáveis linguísticas, funções de pertinência e nove regras seguem o
+enunciado. Mamdani usa E mínimo, implicação mínimo, agregação máximo e centróide
+numérico em 1.201 pontos. Sugeno de ordem zero usa os mesmos antecedentes e
+consequentes constantes 0,4; 0,9; 1,5; 2,2; 2,8 m³/s, com saída dada pela média
+ponderada das ativações. A matriz 10×10 adota 10 pontos igualmente espaçados,
+incluindo os extremos (9 subintervalos). Os métodos MOM, SOM e LOM são comparados
+apenas no Mamdani, pois o Sugeno de ordem zero não possui defuzzificação.
+
 ## (a) Controladores e resultados de teste
 
 Foram implementados Mamdani (E mínimo, implicação mínimo, agregação máximo e
@@ -1191,13 +1201,19 @@ controlador ou somente aos valores de referência. Consulte os erros individuais
 ## (c) Superfícies e curvas de nível
 
 As superfícies 3D e mapas de contorno foram gerados em `surface3d_*.png` e
-`contour_*.png`. Eles mostram o mapeamento completo sobre a malha de temperatura e
-pressão.
+`contour_*.png`. Globalmente, a vazão cresce com temperatura e pressão, com
+platôs nas extremidades do universo e transições mais concentradas entre 900 e
+1000 °C. Mamdani e Sugeno apresentam formas próximas, com diferenças maiores nas
+regiões de transição das pertinências. A malha de 10×10 pontos é grossa; por isso,
+a leitura local dos gradientes e das não monotonicidades é complementada pelos
+perfis densos do item (h).
 
 ## (d) Matrizes de saída
 
 `matrix_mamdani.csv` e `matrix_sugeno.csv` contêm a malha 10×10; linhas representam
-temperatura e colunas pressão. Os extremos dos universos estão incluídos.
+temperatura e colunas pressão. A matriz usa 10 pontos igualmente espaçados,
+incluindo os extremos dos universos, o que corresponde a 9 subintervalos. Essa
+convenção preserva as bordas do domínio e mantém a matriz 10×10 solicitada.
 
 ## (e) Aproximação pela matriz
 
@@ -1244,13 +1260,16 @@ definida (Mamdani) e {f["Sugeno"]["lukasiewicz"]["celulas_sem_regra_ativa"]}
 são excluídas das métricas e explicitamente contadas. CSVs com valores por
 célula/caso e mapas: `operator_comparison_grid.csv`, `operator_base_tests.csv` e
 `operator_differences_*.png`. O produto reduz continuamente ativações
-intermediárias.
+intermediárias. Este experimento cobre mínimo, produto e Łukasiewicz; não inclui
+uma família paramétrica de t-normas.
 
 ## (g) Defuzzificação
 
 MOM (média dos máximos), SOM (menor máximo) e LOM (maior máximo) foram comparados
-ao centróide nas 100 células. Diferença com sinal positiva indica vazão maior que
-a do centróide; diferença negativa indica vazão menor.
+ao centróide nas 100 células do Mamdani. Diferença com sinal positiva indica vazão
+maior que a do centróide; diferença negativa indica vazão menor. Esses métodos não
+são aplicados ao Sugeno de ordem zero, cuja saída já é a média ponderada dos
+consequentes constantes e não passa por defuzzificação.
 
 | Método | Diferença média absoluta (m³/s) | Diferença máxima absoluta (m³/s) | Diferença média com sinal (m³/s) |
 |---|---:|---:|---:|
@@ -1288,23 +1307,27 @@ requisito operacional. Curvas: `nonmonotonic_profiles.png`.
 ## (i) Estabilidade e sensibilidade
 
 Perturbações de ±1% separadas em temperatura e pressão foram aplicadas aos dez
-testes. O limite qualitativo adotado é 0,05 m³/s: até esse valor, “suave”; acima,
-“sensível”. Em Mamdani, {i["Mamdani"]["pontos_sensiveis"]} pontos foram sensíveis e
+testes. O limite qualitativo adotado é 0,05 m³/s, cerca de 1,7% da faixa de 3
+m³/s: até esse valor, “suave”; acima, “sensível”. Em Mamdani,
+{i["Mamdani"]["pontos_sensiveis"]} pontos foram sensíveis e
 {i["Mamdani"]["pontos_suaves"]} suaves; em Sugeno,
 {i["Sugeno"]["pontos_sensiveis"]} sensíveis e {i["Sugeno"]["pontos_suaves"]}
-suaves. O maior salto em temperatura foi
+suaves. A maior variação sob ±1% foi
+{i["Mamdani"]["maior_variacao_1pct_m3s"]:.3f} m³/s em Mamdani e
+{i["Sugeno"]["maior_variacao_1pct_m3s"]:.3f} m³/s em Sugeno. Em separado, a maior
+diferença entre células adjacentes da matriz 10×10 na direção da temperatura foi
 {i["Mamdani"]["salto_maximo_adjacente_T_m3s"]:.3f} m³/s em Mamdani
 (T≈{i["Mamdani"]["maior_salto_T_localizacao"]["temperatura_c"]:.1f} °C,
 P≈{i["Mamdani"]["maior_salto_T_localizacao"]["pressao_atm"]:.1f} atm) e
 {i["Sugeno"]["salto_maximo_adjacente_T_m3s"]:.3f} m³/s em Sugeno
 (T≈{i["Sugeno"]["maior_salto_T_localizacao"]["temperatura_c"]:.1f} °C,
-P≈{i["Sugeno"]["maior_salto_T_localizacao"]["pressao_atm"]:.1f} atm). Diferenças
-entre células adjacentes e localizações constam em
-`matrix_adjacent_differences.csv` e `summary.json`; mapas em
-`stability_adjacent_heatmaps.png`. Os saltos acompanham as transições das
-pertinências e a grade de 44,4 °C pode esconder detalhes mais locais. Ruído de
-sensor pode causar mudanças perceptíveis, então filtragem e validação na resolução
-do controle são necessárias antes do uso industrial.
+P≈{i["Sugeno"]["maior_salto_T_localizacao"]["pressao_atm"]:.1f} atm); esses valores
+não correspondem à perturbação de ±1%, mas mostram que a grade de 44,4 °C pode
+esconder detalhes locais. Diferenças entre células adjacentes e localizações
+constam em `matrix_adjacent_differences.csv` e `summary.json`; mapas em
+`stability_adjacent_heatmaps.png`. Ruído de sensor pode causar mudanças
+perceptíveis, então filtragem e validação na resolução do controle são necessárias
+antes do uso industrial.
 
 ## (j) Robustez fora do universo
 
@@ -1313,7 +1336,10 @@ Temperatura fora de [800, 1200] °C pode deixar todas as pertinências nulas e
 resultar em NaN. As gaussianas de pressão têm suporte infinito, então pressão fora
 de [4, 12] atm ainda pode ativar regras e produzir número. Não houve travamento:
 clipping às faixas definidas evita NaN, mas deve refletir os limites
-físicos/sensores da aplicação.
+físicos/sensores da aplicação. A saída defuzzificada permanece dentro de [0, 3]
+m³/s; o clipping adotado é de entrada, não de saída. Para falha de sensor,
+recomenda-se sinalizar ou descartar leituras fora do universo em vez de apenas
+clipá-las, pois o valor clipado pode mascarar uma condição anormal.
 
 ## Conclusão
 
