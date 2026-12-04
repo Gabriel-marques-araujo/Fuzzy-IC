@@ -73,6 +73,20 @@ uv sync --locked
 - A saída é a média ponderada das constantes pelas forças de ativação das regras.
 - As constantes são valores representativos, arredondados a uma casa decimal, dos termos de saída do enunciado.
 
+### Formulação
+
+Para cada combinação de termos de temperatura e pressão, a força de ativação da regra é:
+
+$$\alpha_{ij}=\min\left(\mu_{T_i}(T),\mu_{P_j}(P)\right).$$
+
+No sistema Mamdani, as saídas das regras são truncadas e agregadas por máximo. A vazão crisp é o centróide da função agregada:
+
+$$V^*=\frac{\int_0^3 v\,\mu_{agg}(v)\,dv}{\int_0^3\mu_{agg}(v)\,dv}.$$
+
+No Sugeno de ordem zero, cada regra produz uma constante $c_{ij}$ e a saída é:
+
+$$V^*=\frac{\sum_{i,j}\alpha_{ij}c_{ij}}{\sum_{i,j}\alpha_{ij}}.$$
+
 ### Variáveis e funções de pertinência
 
 | Variável | Termo | Função e parâmetros |
@@ -105,7 +119,7 @@ As linhas representam a Temperatura e as colunas representam a Pressão. Os núm
 | --- | --- |
 | Saídas para casos de teste | `artifacts/base_tests.csv` |
 | Erro relativo médio | Calculado com os valores esperados da Tabela 1 |
-| Superfícies dos controladores | `artifacts/surface_mamdani.png` e `artifacts/surface_sugeno.png` |
+| Superfícies 3D e curvas de nível | `artifacts/surface3d_mamdani.png`, `artifacts/surface3d_sugeno.png`, `artifacts/contour_mamdani.png` e `artifacts/contour_sugeno.png` |
 | Matrizes 10×10 | `artifacts/matrix_mamdani.csv` e `artifacts/matrix_sugeno.csv` |
 | Cinco entradas próximas e interpolação bilinear | `artifacts/nearby_interpolation.csv` |
 | Operadores E e defuzzificação | `artifacts/sensitivity.csv` |
@@ -122,11 +136,13 @@ A malha 10×10 inclui os extremos dos universos. Seguindo o esquema da avaliaç�
 
 **Mamdani**
 
-![Superfície de vazão do controlador Mamdani](artifacts/surface_mamdani.png)
+![Superfície 3D do controlador Mamdani](artifacts/surface3d_mamdani.png)
+![Curvas de nível do controlador Mamdani](artifacts/contour_mamdani.png)
 
 **Sugeno**
 
-![Superfície de vazão do controlador Sugeno](artifacts/surface_sugeno.png)
+![Superfície 3D do controlador Sugeno](artifacts/surface3d_sugeno.png)
+![Curvas de nível do controlador Sugeno](artifacts/contour_sugeno.png)
 
 ### Sensibilidade
 
@@ -136,7 +152,7 @@ Além do mínimo usado no sistema Mamdani principal, o código compara o produto
 
 - Nos dez testes da Tabela 1, o MRE de Mamdani é **29,11%** e o de Sugeno é **28,70%**. Sugeno apresenta o menor MRE por aproximadamente 0,41 ponto percentual.
 - A malha densa encontrou 111 passos com queda de vazão em cada modelo ao variar a temperatura entre 900 °C e 1000 °C. Na malha usada, não foram observadas quedas ao variar a pressão.
-- Em (875 °C, 8 atm), uma perturbação de ±1% nas entradas altera a vazão em até aproximadamente 0,094 m³/s para Mamdani e 0,105 m³/s para Sugeno. A resposta depende da região de operação.
+- Foram aplicadas variações de ±1% separadamente em temperatura e pressão nos pontos de teste. No ponto (1000 °C, 9 atm), a maior variação foi 0,205 m³/s para Mamdani e 0,245 m³/s para Sugeno; a sensibilidade muda conforme a região de operação.
 - Temperaturas extrapoladas abaixo de 800 °C ou acima de 1200 °C podem não ativar nenhuma regra. Com clipping aos limites especificados, os controladores voltam a produzir saída.
 
 ## Estrutura do projeto
@@ -150,6 +166,8 @@ FuzzyIC/
 ├── uv.lock
 └── artifacts/
     ├── base_tests.csv
+    ├── contour_mamdani.png
+    ├── contour_sugeno.png
     ├── extrapolation.csv
     ├── matrix_mamdani.csv
     ├── matrix_sugeno.csv
@@ -158,6 +176,8 @@ FuzzyIC/
     ├── sensitivity.csv
     ├── stability.csv
     ├── summary.json
+    ├── surface3d_mamdani.png
+    ├── surface3d_sugeno.png
     ├── surface_mamdani.png
     └── surface_sugeno.png
 ```

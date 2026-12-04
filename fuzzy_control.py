@@ -85,31 +85,88 @@ def font(size,bold=False):
     return ImageFont.load_default()
 
 def draw_surface(path, grid, title, cmap=True):
-    # heatmap with labeled axes and legend
-    W,H=1050,720; im=Image.new("RGB",(W,H),"white"); d=ImageDraw.Draw(im)
-    f=font(26,True); small=font(18)
-    d.text((70,25),title,font=f,fill="#102a43")
-    x0,y0,x1,y1=120,100,890,610
-    for r in range(grid.shape[0]):
-        for c in range(grid.shape[1]):
-            val=float(grid[r,c]); u=max(0,min(1,val/3))
-            color=(int(35+220*u),int(75+90*(1-abs(u-.5)*2)),int(210-185*u))
-            xx=x0+c*(x1-x0)/grid.shape[1]; yy=y0+r*(y1-y0)/grid.shape[0]
-            xx2=x0+(c+1)*(x1-x0)/grid.shape[1]; yy2=y0+(r+1)*(y1-y0)/grid.shape[0]
-            d.rectangle((xx,yy,xx2,yy2),fill=color,outline="white")
-    for i in range(11):
-        xx=x0+i*(x1-x0)/10; yy=y0+i*(y1-y0)/10
-        d.line((xx,y0,xx,y1),fill="#ffffff80",width=1); d.line((x0,yy,x1,yy),fill="#ffffff80",width=1)
-        if i<10:
-            d.text((xx+3,y1+8),f"{4+i*8/9:.1f}",font=small,fill="#334e68")
-            d.text((45,yy+5),str(round(800+i*400/9)),font=small,fill="#334e68")
-    d.text((420,655),"Pressão (atm)",font=font(21,True),fill="#102a43")
-    d.text((15,75),"T (°C)",font=font(18,True),fill="#102a43")
-    d.text((920,180),"Vazão",font=font(18,True),fill="#102a43")
-    for i in range(7):
-        yy=215+i*38; u=1-i/6; color=(int(35+220*u),int(75+90*(1-abs(u-.5)*2)),int(210-185*u))
-        d.rectangle((935,yy,970,yy+30),fill=color); d.text((980,yy+3),f"{3-i*.5:.1f}",font=small,fill="#334e68")
-    im.save(path)
+    """Save a 3D surface and labeled contour map for one controller."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    temperatures = np.linspace(*T_RANGE, grid.shape[0])
+    pressures = np.linspace(*P_RANGE, grid.shape[1])
+    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
+
+    fig = plt.figure(figsize=(12, 5.4), constrained_layout=True)
+    fig.suptitle(title, fontsize=15, fontweight="bold")
+
+    ax3d = fig.add_subplot(1, 2, 1, projection="3d")
+    surface = ax3d.plot_surface(
+        pressure_grid, temperature_grid, grid,
+        cmap="viridis", edgecolor="#52677a", linewidth=0.25, antialiased=True,
+    )
+    ax3d.set_title("Superfície 3D")
+    ax3d.set_xlabel("Pressão (atm)", labelpad=7)
+    ax3d.set_ylabel("Temperatura (°C)", labelpad=7)
+    ax3d.set_zlabel("Vazão (m³/s)", labelpad=7)
+    ax3d.view_init(elev=27, azim=-135)
+    fig.colorbar(surface, ax=ax3d, shrink=0.65, pad=0.1, label="Vazão (m³/s)")
+
+    ax2d = fig.add_subplot(1, 2, 2)
+    levels = np.linspace(0, 3, 13)
+    filled = ax2d.contourf(pressure_grid, temperature_grid, grid, levels=levels, cmap="viridis")
+    lines = ax2d.contour(pressure_grid, temperature_grid, grid, levels=levels, colors="white", linewidths=0.7)
+    ax2d.clabel(lines, inline=True, fontsize=8, fmt="%.1f")
+    ax2d.set_title("Curvas de nível")
+    ax2d.set_xlabel("Pressão (atm)")
+    ax2d.set_ylabel("Temperatura (°C)")
+    fig.colorbar(filled, ax=ax2d, label="Vazão (m³/s)")
+
+    fig.savefig(path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+def draw_surface_3d(path, grid, title):
+    """Save a readable standalone 3D surface plot."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    temperatures = np.linspace(*T_RANGE, grid.shape[0])
+    pressures = np.linspace(*P_RANGE, grid.shape[1])
+    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
+    fig = plt.figure(figsize=(8, 6))
+    ax = fig.add_subplot(111, projection="3d")
+    surface = ax.plot_surface(
+        pressure_grid, temperature_grid, grid,
+        cmap="viridis", edgecolor="#52677a", linewidth=0.35, antialiased=True,
+    )
+    ax.set_title(title, fontsize=15, fontweight="bold", pad=16)
+    ax.set_xlabel("Pressão (atm)", labelpad=9)
+    ax.set_ylabel("Temperatura (°C)", labelpad=9)
+    ax.set_zlabel("Vazão (m³/s)", labelpad=9)
+    ax.view_init(elev=27, azim=-135)
+    fig.colorbar(surface, ax=ax, shrink=0.68, pad=0.12, label="Vazão (m³/s)")
+    fig.savefig(path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+def draw_contour(path, grid, title):
+    """Save a standalone filled contour plot with labeled level lines."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    temperatures = np.linspace(*T_RANGE, grid.shape[0])
+    pressures = np.linspace(*P_RANGE, grid.shape[1])
+    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
+    fig, ax = plt.subplots(figsize=(8, 6))
+    levels = np.linspace(0, 3, 13)
+    filled = ax.contourf(pressure_grid, temperature_grid, grid, levels=levels, cmap="viridis")
+    lines = ax.contour(pressure_grid, temperature_grid, grid, levels=levels, colors="white", linewidths=0.8)
+    ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
+    ax.set_title(title, fontsize=15, fontweight="bold")
+    ax.set_xlabel("Pressão (atm)")
+    ax.set_ylabel("Temperatura (°C)")
+    fig.colorbar(filled, ax=ax, label="Vazão (m³/s)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
 
 def draw_lines(path, series, title, xlabel, ylabel, labels):
     W,H=1050,620; im=Image.new("RGB",(W,H),"white"); d=ImageDraw.Draw(im)
@@ -145,6 +202,10 @@ def run():
         write_csv(name,[f"P={p:.3f}atm" for p in ps],[[f"T={t:.2f}C",*map(lambda x:f"{x:.6f}",row)] for t,row in zip(ts,g)])
     draw_surface(OUT/"surface_mamdani.png",gridA,"Mamdani: superfície de vazão (m³/s)")
     draw_surface(OUT/"surface_sugeno.png",gridB,"Sugeno: superfície de vazão (m³/s)")
+    draw_surface_3d(OUT/"surface3d_mamdani.png",gridA,"Mamdani: superfície 3D de vazão")
+    draw_surface_3d(OUT/"surface3d_sugeno.png",gridB,"Sugeno: superfície 3D de vazão")
+    draw_contour(OUT/"contour_mamdani.png",gridA,"Mamdani: curvas de nível da vazão")
+    draw_contour(OUT/"contour_sugeno.png",gridB,"Sugeno: curvas de nível da vazão")
     # Five nearby cases; bilinear interpolation on nearest grid cells.
     nearby=[(855,8.2),(905,4.6),(995,9.2),(1095,6.2),(1155,10.2)]
     def bilinear(g,t,p):
