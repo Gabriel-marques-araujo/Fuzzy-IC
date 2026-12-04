@@ -1,9 +1,32 @@
 {
   "MRE_Mamdani_pct": 29.11079389400599,
   "MRE_Sugeno_pct": 28.70319263447392,
-  "nonmonotonic_step_count": 222,
-  "monotonicity_note": "Negative finite differences occur along temperature transitions from 900 to 1000 C for both models; none were found along pressure in the evaluated grid.",
-  "base_tests": 10,
+  "nonmonotonic_steps_by_model": {
+    "Mamdani": 111,
+    "Sugeno": 111
+  },
+  "nonmonotonic_step_count": 111,
+  "nonmonotonic_rows_total": 222,
+  "base_tests": {
+    "Mamdani": {
+      "MRE_pct": 29.11079389400599,
+      "MRE_sem_teste_2_pct": 17.07105541954839,
+      "mediana_erro_relativo_pct": 14.05905216945753,
+      "pior_teste": 2,
+      "pior_erro_relativo_pct": 137.46844016412442
+    },
+    "Sugeno": {
+      "MRE_pct": 28.70319263447392,
+      "MRE_sem_teste_2_pct": 17.34983518326121,
+      "mediana_erro_relativo_pct": 15.140615206610322,
+      "pior_teste": 2,
+      "pior_erro_relativo_pct": 130.8834096953883
+    },
+    "MRE_diferenca_pontos_percentuais": 0.40760125953207194,
+    "vitorias_Mamdani": 5,
+    "vitorias_Sugeno": 5,
+    "teste_2_contexto": "900 °C, 4,5 atm: pertinência de temperatura Média=0,5; demais termos de temperatura zero; regra ativa conduz ao consequente Média Baixa (~1,0 m³/s), acima do alvo 0,42 m³/s."
+  },
   "grid_shape": [
     10,
     10
@@ -16,5 +39,248 @@
     1.5,
     2.2,
     2.8
-  ]
+  ],
+  "base_test_records": [
+    {
+      "teste": 1,
+      "temperatura_c": 850.0,
+      "pressao_atm": 8.0,
+      "alvo": 1.01,
+      "mamdani": 0.9001664105131919,
+      "sugeno": 0.9000335237708459,
+      "erro_relativo_mamdani_pct": 10.87461282047605,
+      "erro_relativo_sugeno_pct": 10.887769923678626
+    },
+    {
+      "teste": 2,
+      "temperatura_c": 900.0,
+      "pressao_atm": 4.5,
+      "alvo": 0.42,
+      "mamdani": 0.9973674486893225,
+      "sugeno": 0.9697103207206309,
+      "erro_relativo_mamdani_pct": 137.46844016412442,
+      "erro_relativo_sugeno_pct": 130.8834096953883
+    },
+    {
+      "teste": 3,
+      "temperatura_c": 1000.0,
+      "pressao_atm": 9.0,
+      "alvo": 1.63,
+      "mamdani": 1.5139339900626616,
+      "sugeno": 1.5152100725184943,
+      "erro_relativo_mamdani_pct": 7.120614106585172,
+      "erro_relativo_sugeno_pct": 7.042326839356174
+    },
+    {
+      "teste": 4,
+      "temperatura_c": 1100.0,
+      "pressao_atm": 6.0,
+      "alvo": 1.7,
+      "mamdani": 1.9703604616413604,
+      "sugeno": 2.0266353607570102,
+      "erro_relativo_mamdani_pct": 15.90355656713885,
+      "erro_relativo_sugeno_pct": 19.21384475041237
+    },
+    {
+      "teste": 5,
+      "temperatura_c": 1150.0,
+      "pressao_atm": 10.0,
+      "alvo": 2.43,
+      "mamdani": 2.262385720356858,
+      "sugeno": 2.348598257032255,
+      "erro_relativo_mamdani_pct": 6.897706981199274,
+      "erro_relativo_sugeno_pct": 3.34986596575083
+    },
+    {
+      "teste": 6,
+      "temperatura_c": 880.0,
+      "pressao_atm": 11.0,
+      "alvo": 1.47,
+      "mamdani": 1.6495538522451103,
+      "sugeno": 1.6326905692432816,
+      "erro_relativo_mamdani_pct": 12.214547771776212,
+      "erro_relativo_sugeno_pct": 11.067385662808274
+    },
+    {
+      "teste": 7,
+      "temperatura_c": 950.0,
+      "pressao_atm": 7.0,
+      "alvo": 1.01,
+      "mamdani": 1.4914475454257041,
+      "sugeno": 1.491793079718218,
+      "erro_relativo_mamdani_pct": 47.66807380452516,
+      "erro_relativo_sugeno_pct": 47.70228512061564
+    },
+    {
+      "teste": 8,
+      "temperatura_c": 1049.0,
+      "pressao_atm": 5.0,
+      "alvo": 1.26,
+      "mamdani": 1.6166189050876036,
+      "sugeno": 1.6164702256706613,
+      "erro_relativo_mamdani_pct": 28.303087705365364,
+      "erro_relativo_sugeno_pct": 28.29128775163979
+    },
+    {
+      "teste": 9,
+      "temperatura_c": 1089.0,
+      "pressao_atm": 7.0,
+      "alvo": 1.74,
+      "mamdani": 2.1511991588411488,
+      "sugeno": 2.190424265101574,
+      "erro_relativo_mamdani_pct": 23.632135565583262,
+      "erro_relativo_sugeno_pct": 25.88645201733185
+    },
+    {
+      "teste": 10,
+      "temperatura_c": 1170.0,
+      "pressao_atm": 9.0,
+      "alvo": 2.15,
+      "mamdani": 2.1720410142456523,
+      "sugeno": 2.2082069202817824,
+      "erro_relativo_mamdani_pct": 1.0251634532861587,
+      "erro_relativo_sugeno_pct": 2.7072986177573277
+    }
+  ],
+  "approximation": {
+    "Mamdani": {
+      "erro_absoluto_medio_m3s": 0.06843499653325517,
+      "erro_absoluto_maximo_m3s": 0.14464109018027416,
+      "erro_relativo_medio_pct": 5.436800885664437,
+      "diferenca_media_ponto_base_m3s": 0.03946458488317663,
+      "diferenca_maxima_ponto_base_m3s": 0.06582125231739178
+    },
+    "Sugeno": {
+      "erro_absoluto_medio_m3s": 0.07574035232366513,
+      "erro_absoluto_maximo_m3s": 0.17143380424285382,
+      "erro_relativo_medio_pct": 6.015361837999818,
+      "diferenca_media_ponto_base_m3s": 0.03652408447023474,
+      "diferenca_maxima_ponto_base_m3s": 0.07169431423796668
+    }
+  },
+  "operators": {
+    "Mamdani": {
+      "produto": {
+        "media_absoluta": 0.008168984321686662,
+        "maximo_absoluto": 0.11369675731888185,
+        "rms": 0.02233305242087514,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "lukasiewicz": {
+        "media_absoluta": 0.03625293105648852,
+        "maximo_absoluto": 0.3926948184167811,
+        "rms": 0.08759733866488872,
+        "celulas_comparaveis": 96,
+        "celulas_sem_regra_ativa": 4
+      },
+      "casos_base": {
+        "produto_diferenca_absoluta_media_m3s": 0.008109478964800543,
+        "lukasiewicz_diferenca_absoluta_media_m3s": 0.02658429608915206,
+        "casos_lukasiewicz_diferenca_ate_0_01_m3s": 7,
+        "ativacoes_lukasiewicz_media": 2.3
+      }
+    },
+    "Sugeno": {
+      "produto": {
+        "media_absoluta": 0.0074266451832869385,
+        "maximo_absoluto": 0.10785225822186617,
+        "rms": 0.02039049542726131,
+        "celulas_comparaveis": 100,
+        "celulas_sem_regra_ativa": 0
+      },
+      "lukasiewicz": {
+        "media_absoluta": 0.03727510060489341,
+        "maximo_absoluto": 0.46016023159639885,
+        "rms": 0.0942943540520515,
+        "celulas_comparaveis": 96,
+        "celulas_sem_regra_ativa": 4
+      },
+      "casos_base": {
+        "produto_diferenca_absoluta_media_m3s": 0.008877286030870157,
+        "lukasiewicz_diferenca_absoluta_media_m3s": 0.021905252908125106,
+        "casos_lukasiewicz_diferenca_ate_0_01_m3s": 7,
+        "ativacoes_lukasiewicz_media": 2.3
+      }
+    }
+  },
+  "defuzzification": {
+    "MOM": {
+      "diferenca_media_m3s": 0.06026035910857807,
+      "diferenca_absoluta_media_m3s": 0.12296204928396244,
+      "diferenca_absoluta_maxima_m3s": 0.5297706973297003
+    },
+    "SOM": {
+      "diferenca_media_m3s": -0.12156464089142183,
+      "diferenca_absoluta_media_m3s": 0.1424523129082801,
+      "diferenca_absoluta_maxima_m3s": 0.5670283669195673
+    },
+    "LOM": {
+      "diferenca_media_m3s": 0.2420853591085781,
+      "diferenca_absoluta_media_m3s": 0.2447045696367762,
+      "diferenca_absoluta_maxima_m3s": 0.8285206973296999
+    }
+  },
+  "monotonicity": {
+    "Mamdani": {
+      "passos_de_queda_em_T": 111,
+      "passos_de_queda_em_P": 0,
+      "maior_queda_m3s": 0.015991039740737456,
+      "queda_media_m3s": 0.0024362447013437393,
+      "violacoes_T_e_P_crescentes": 0,
+      "maior_queda_conjunta_m3s": 0.0
+    },
+    "Sugeno": {
+      "passos_de_queda_em_T": 111,
+      "passos_de_queda_em_P": 0,
+      "maior_queda_m3s": 0.02027779353486281,
+      "queda_media_m3s": 0.0033362909511284876,
+      "violacoes_T_e_P_crescentes": 0,
+      "maior_queda_conjunta_m3s": 0.0
+    }
+  },
+  "stability": {
+    "Mamdani": {
+      "maior_variacao_1pct_m3s": 0.20530484315166309,
+      "media_variacao_1pct_m3s": 0.06912692028532207,
+      "limiar_classificacao_m3s": 0.05,
+      "pontos_sensiveis": 5,
+      "pontos_suaves": 5,
+      "salto_maximo_adjacente_T_m3s": 0.43585110835530544,
+      "salto_medio_adjacente_T_m3s": 0.1348015890029704,
+      "salto_maximo_adjacente_P_m3s": 0.29722322511938604,
+      "salto_medio_adjacente_P_m3s": 0.12797374946226825,
+      "maior_salto_T_localizacao": {
+        "temperatura_c": 844.4444444444445,
+        "pressao_atm": 5.777777777777778,
+        "delta_m3s": 0.43585110835530544
+      },
+      "maior_salto_P_localizacao": {
+        "temperatura_c": 1022.2222222222222,
+        "pressao_atm": 10.222222222222221,
+        "delta_m3s": 0.29722322511938604
+      }
+    },
+    "Sugeno": {
+      "maior_variacao_1pct_m3s": 0.24549247191710766,
+      "media_variacao_1pct_m3s": 0.0679667512051492,
+      "limiar_classificacao_m3s": 0.05,
+      "pontos_sensiveis": 5,
+      "pontos_suaves": 5,
+      "salto_maximo_adjacente_T_m3s": 0.4440204989932124,
+      "salto_medio_adjacente_T_m3s": 0.13952699486396114,
+      "salto_maximo_adjacente_P_m3s": 0.32977561378427556,
+      "salto_medio_adjacente_P_m3s": 0.13365543766468832,
+      "maior_salto_T_localizacao": {
+        "temperatura_c": 977.7777777777778,
+        "pressao_atm": 10.222222222222221,
+        "delta_m3s": 0.4440204989932124
+      },
+      "maior_salto_P_localizacao": {
+        "temperatura_c": 1022.2222222222222,
+        "pressao_atm": 10.222222222222221,
+        "delta_m3s": 0.32977561378427556
+      }
+    }
+  }
 }

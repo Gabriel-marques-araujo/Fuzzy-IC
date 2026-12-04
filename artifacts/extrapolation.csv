@@ -1,4 +1,4 @@
-﻿T_C,P_atm,Mamdani_raw,Sugeno_raw,Mamdani_clipped,Sugeno_clipped
+﻿T_C,P_atm,Mamdani_bruto_m3s,Sugeno_bruto_m3s,Mamdani_clipping_m3s,Sugeno_clipping_m3s
 780,8,nan,nan,0.9001664105131919,0.9000335237708459
 1220,8,nan,nan,2.1664306077977367,2.199966476229155
 950,3,0.9059458769455359,0.9038000738540273,0.9353310497498448,0.9166633048237309

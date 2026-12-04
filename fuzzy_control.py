@@ -1,255 +1,649 @@
-"""Controladores fuzzy Mamdani e Sugeno para a avaliação de Sistemas Fuzzy.
+"""Avaliação de controladores fuzzy Mamdani e Sugeno de ordem zero.
+
+A arquitetura segue as etapas fuzzificação → inferência → agregação →
+defuzzificação. Temperatura (°C) e pressão (atm) são convertidas em graus de
+pertinência; nove regras combinam antecedentes pelo operador E escolhido.
+Mamdani agrega conjuntos de saída e usa centróide numérico em 1.201 pontos,
+enquanto Sugeno calcula a média ponderada de consequentes constantes (m³/s).
+O programa gera tabelas, gráficos e análise textual a partir dos mesmos
+resultados, sem alterar os parâmetros dos controladores de referência.
 
 Execução: uv run --locked python fuzzy_control.py
-Gera CSVs de resultados e PNGs em artifacts/ usando os dez casos da Tabela 1.
 """
 from __future__ import annotations
-import csv, json, math
+
+import csv
+import json
+import math
 from pathlib import Path
+from statistics import mean, median
+from typing import Iterable, Sequence
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "artifacts"
 OUT.mkdir(exist_ok=True)
-T_RANGE=(800.0,1200.0); P_RANGE=(4.0,12.0); V_RANGE=(0.0,3.0)
-T_NAMES=("Baixa","Média","Alta"); P_NAMES=("Baixa","Média","Alta")
-V_NAMES=("Baixa","Média Baixa","Média","Média Alta","Alta")
-V_CENTERS=np.array([0.4,0.9,1.5,2.2,2.8])
-RULES=np.array([[0,1,2],[1,2,3],[2,3,4]]) # linha T baixa/média/alta; coluna P
+T_RANGE = (800.0, 1200.0)
+P_RANGE = (4.0, 12.0)
+V_RANGE = (0.0, 3.0)
+V_CENTERS = np.array([0.4, 0.9, 1.5, 2.2, 2.8])
+RULES = np.array([[0, 1, 2], [1, 2, 3], [2, 3, 4]])
+TESTS = [
+    (850.0, 8.0, 1.01), (900.0, 4.5, 0.42), (1000.0, 9.0, 1.63),
+    (1100.0, 6.0, 1.70), (1150.0, 10.0, 2.43), (880.0, 11.0, 1.47),
+    (950.0, 7.0, 1.01), (1049.0, 5.0, 1.26), (1089.0, 7.0, 1.74),
+    (1170.0, 9.0, 2.15),
+]
+NEARBY = [
+    (1, 855.0, 8.2), (2, 905.0, 4.6), (3, 995.0, 9.2),
+    (4, 1095.0, 6.2), (5, 1155.0, 10.2),
+]
 
-def trimf(x,a,b,c):
-    x=np.asarray(x,float)
-    if b==a: left=np.where(x>=b,1.0,0.0)
-    else: left=np.clip((x-a)/(b-a),0,1)
-    if c==b: right=np.where(x<=b,1.0,0.0)
-    else: right=np.clip((c-x)/(c-b),0,1)
-    return np.minimum(left,right)
 
-def trapmf(x,a,b,c,d):
-    x=np.asarray(x,float); y=np.ones_like(x)
-    if b>a: y=np.minimum(y,np.maximum(0,(x-a)/(b-a)))
-    if d>c: y=np.minimum(y,np.maximum(0,(d-x)/(d-c)))
-    y=np.where((x<a)|(x>d),0,y); return np.clip(y,0,1)
+def trimf(x: float | np.ndarray, a: float, b: float, c: float) -> np.ndarray:
+    """Calcula pertinência triangular para valores de entrada em suas unidades."""
+    valores = np.asarray(x, dtype=float)
+    subida = np.where(valores >= b, 1.0, 0.0) if b == a else np.clip((valores - a) / (b - a), 0, 1)
+    descida = np.where(valores <= b, 1.0, 0.0) if c == b else np.clip((c - valores) / (c - b), 0, 1)
+    return np.minimum(subida, descida)
 
-def gaussmf(x,c,sigma): return np.exp(-0.5*((np.asarray(x,float)-c)/sigma)**2)
 
-def memberships(t,p):
-    tm=np.array([trapmf(t,800,800,850,900),trimf(t,850,950,1050),trapmf(t,1000,1050,1200,1200)])
-    pm=np.array([gaussmf(p,4,1),gaussmf(p,8,1.5),gaussmf(p,12,1)])
-    return tm,pm
+def trapmf(x: float | np.ndarray, a: float, b: float, c: float, d: float) -> np.ndarray:
+    """Calcula pertinência trapezoidal; parâmetros usam a unidade da variável."""
+    valores = np.asarray(x, dtype=float)
+    resultado = np.ones_like(valores)
+    if b > a:
+        resultado = np.minimum(resultado, np.maximum(0, (valores - a) / (b - a)))
+    if d > c:
+        resultado = np.minimum(resultado, np.maximum(0, (d - valores) / (d - c)))
+    resultado = np.where((valores < a) | (valores > d), 0, resultado)
+    return np.clip(resultado, 0, 1)
 
-def consequent_sets(v):
-    return np.array([trapmf(v,0,0,0.5,0.8),trimf(v,0.5,0.9,1.3),
-                     trimf(v,1.0,1.5,2.0),trimf(v,1.7,2.2,2.6),
-                     trapmf(v,2.3,2.6,3,3)])
 
-def mamdani(t,p,operator="min",defuzz="centroid"):
-    tm,pm=memberships(t,p); outs=[]; strengths=[]
+def gaussmf(x: float | np.ndarray, centro: float, sigma: float) -> np.ndarray:
+    """Calcula pertinência gaussiana adimensional para a variável de entrada."""
+    return np.exp(-0.5 * ((np.asarray(x, dtype=float) - centro) / sigma) ** 2)
+
+
+def memberships(temperatura_c: float, pressao_atm: float) -> tuple[np.ndarray, np.ndarray]:
+    """Retorna pertinências de temperatura e pressão para uma entrada (°C, atm)."""
+    temp = np.array([
+        trapmf(temperatura_c, 800, 800, 850, 900),
+        trimf(temperatura_c, 850, 950, 1050),
+        trapmf(temperatura_c, 1000, 1050, 1200, 1200),
+    ])
+    pressao = np.array([
+        gaussmf(pressao_atm, 4, 1),
+        gaussmf(pressao_atm, 8, 1.5),
+        gaussmf(pressao_atm, 12, 1),
+    ])
+    return temp, pressao
+
+
+def consequent_sets(vazao: np.ndarray) -> np.ndarray:
+    """Avalia os cinco conjuntos de vazão (m³/s) na grade fornecida."""
+    return np.array([
+        trapmf(vazao, 0, 0, 0.5, 0.8), trimf(vazao, 0.5, 0.9, 1.3),
+        trimf(vazao, 1.0, 1.5, 2.0), trimf(vazao, 1.7, 2.2, 2.6),
+        trapmf(vazao, 2.3, 2.6, 3, 3),
+    ])
+
+
+def and_operator(a: float, b: float, operador: str) -> float:
+    """Combina dois graus de pertinência pelo mínimo, produto ou Łukasiewicz."""
+    if operador == "product":
+        return a * b
+    if operador == "lukasiewicz":
+        return max(0.0, a + b - 1.0)
+    if operador != "min":
+        raise ValueError(f"Operador E desconhecido: {operador}")
+    return min(a, b)
+
+
+def mamdani(
+    temperatura_c: float,
+    pressao_atm: float,
+    operador: str = "min",
+    defuzzificacao: str = "centroid",
+) -> float:
+    """Calcula vazão Mamdani (m³/s), com implicação/agregação e defuzzificação escolhidas."""
+    temp, pressao = memberships(temperatura_c, pressao_atm)
+    eixo_vazao = np.linspace(*V_RANGE, 1201)
+    conjuntos = consequent_sets(eixo_vazao)
+    agregado = np.zeros_like(eixo_vazao)
     for i in range(3):
         for j in range(3):
-            a,b=tm[i],pm[j]
-            s=a*b if operator=="product" else max(0,a+b-1) if operator=="lukasiewicz" else min(a,b)
-            strengths.append(s); outs.append(int(RULES[i,j]))
-    x=np.linspace(0,3,1201); sets=consequent_sets(x); agg=np.zeros_like(x)
-    for s,k in zip(strengths,outs):
-        clipped=sets[k]*s if operator=="product" else np.minimum(sets[k],s)
-        agg=np.maximum(agg,clipped)
-    dx=x[1]-x[0]
-    area=np.trapezoid(agg,x)
-    if area<1e-14: return float("nan")
-    if defuzz=="mom":
-        m=agg.max(); return float(x[np.isclose(agg,m,rtol=1e-8,atol=1e-10)].mean())
-    if defuzz=="som": return float(x[np.flatnonzero(np.isclose(agg,agg.max(),rtol=1e-8,atol=1e-10))[0]])
-    if defuzz=="lom": return float(x[np.flatnonzero(np.isclose(agg,agg.max(),rtol=1e-8,atol=1e-10))[-1]])
-    return float(np.trapezoid(x*agg,x)/area)
+            forca = and_operator(float(temp[i]), float(pressao[j]), operador)
+            termo = conjuntos[RULES[i, j]]
+            # Mantemos a implicação por mínimo para isolar o efeito do conectivo E.
+            implicado = np.minimum(termo, forca)
+            agregado = np.maximum(agregado, implicado)
+    area = float(np.trapezoid(agregado, eixo_vazao))
+    # NaN explicita que nenhuma regra produziu conjunto de saída ativo.
+    if area < 1e-14:
+        return float("nan")
+    maximo = float(agregado.max())
+    indices = np.flatnonzero(np.isclose(agregado, maximo, rtol=1e-8, atol=1e-10))
+    if defuzzificacao == "mom":
+        return float(eixo_vazao[indices].mean())
+    if defuzzificacao == "som":
+        return float(eixo_vazao[indices[0]])
+    if defuzzificacao == "lom":
+        return float(eixo_vazao[indices[-1]])
+    if defuzzificacao != "centroid":
+        raise ValueError(f"Defuzzificação desconhecida: {defuzzificacao}")
+    return float(np.trapezoid(eixo_vazao * agregado, eixo_vazao) / area)
 
-def sugeno(t,p,operator="min"):
-    tm,pm=memberships(t,p); num=den=0.0
+
+def sugeno(temperatura_c: float, pressao_atm: float, operador: str = "min") -> float:
+    """Calcula saída Sugeno zero-order (m³/s) por média ponderada de constantes."""
+    temp, pressao = memberships(temperatura_c, pressao_atm)
+    numerador = 0.0
+    denominador = 0.0
     for i in range(3):
         for j in range(3):
-            a,b=tm[i],pm[j]
-            w=a*b if operator=="product" else max(0,a+b-1) if operator=="lukasiewicz" else min(a,b)
-            num+=w*V_CENTERS[RULES[i,j]]; den+=w
-    return float(num/den) if den>1e-14 else float("nan")
+            forca = and_operator(float(temp[i]), float(pressao[j]), operador)
+            numerador += forca * float(V_CENTERS[RULES[i, j]])
+            denominador += forca
+    return float(numerador / denominador) if denominador > 1e-14 else float("nan")
 
-def write_csv(name,header,rows):
-    with (OUT/name).open("w",newline="",encoding="utf-8-sig") as f:
-        w=csv.writer(f); w.writerow(header); w.writerows(rows)
 
-def font(size,bold=False):
-    candidates=[r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",r"C:\Windows\Fonts\segoeui.ttf"]
-    for p in candidates:
-        try:return ImageFont.truetype(p,size)
-        except: pass
-    return ImageFont.load_default()
+def write_csv(nome: str, cabecalho: Sequence[str], linhas: Iterable[Sequence[object]]) -> None:
+    """Grava tabela CSV UTF-8 com BOM em artifacts/ para uso em planilhas."""
+    with (OUT / nome).open("w", newline="", encoding="utf-8-sig") as arquivo:
+        escritor = csv.writer(arquivo)
+        escritor.writerow(cabecalho)
+        escritor.writerows(linhas)
 
-def draw_surface(path, grid, title, cmap=True):
-    """Save a 3D surface and labeled contour map for one controller."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
 
-    temperatures = np.linspace(*T_RANGE, grid.shape[0])
-    pressures = np.linspace(*P_RANGE, grid.shape[1])
-    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
+def metricas(valores: Sequence[float]) -> dict[str, float]:
+    """Resume erros em unidade de vazão com média absoluta, máximo e RMS."""
+    dados = np.asarray(valores, dtype=float)
+    dados = dados[np.isfinite(dados)]
+    if not dados.size:
+        return {"media_absoluta": float("nan"), "maximo_absoluto": float("nan"),
+                "rms": float("nan"), "celulas_comparaveis": 0}
+    return {
+        "media_absoluta": float(np.mean(np.abs(dados))),
+        "maximo_absoluto": float(np.max(np.abs(dados))),
+        "rms": float(np.sqrt(np.mean(dados**2))),
+        "celulas_comparaveis": int(dados.size),
+    }
 
-    fig = plt.figure(figsize=(12, 5.4), constrained_layout=True)
-    fig.suptitle(title, fontsize=15, fontweight="bold")
 
-    ax3d = fig.add_subplot(1, 2, 1, projection="3d")
-    surface = ax3d.plot_surface(
-        pressure_grid, temperature_grid, grid,
-        cmap="viridis", edgecolor="#52677a", linewidth=0.25, antialiased=True,
-    )
-    ax3d.set_title("Superfície 3D")
-    ax3d.set_xlabel("Pressão (atm)", labelpad=7)
-    ax3d.set_ylabel("Temperatura (°C)", labelpad=7)
-    ax3d.set_zlabel("Vazão (m³/s)", labelpad=7)
-    ax3d.view_init(elev=27, azim=-135)
-    fig.colorbar(surface, ax=ax3d, shrink=0.65, pad=0.1, label="Vazão (m³/s)")
-
-    ax2d = fig.add_subplot(1, 2, 2)
-    levels = np.linspace(0, 3, 13)
-    filled = ax2d.contourf(pressure_grid, temperature_grid, grid, levels=levels, cmap="viridis")
-    lines = ax2d.contour(pressure_grid, temperature_grid, grid, levels=levels, colors="white", linewidths=0.7)
-    ax2d.clabel(lines, inline=True, fontsize=8, fmt="%.1f")
-    ax2d.set_title("Curvas de nível")
-    ax2d.set_xlabel("Pressão (atm)")
-    ax2d.set_ylabel("Temperatura (°C)")
-    fig.colorbar(filled, ax=ax2d, label="Vazão (m³/s)")
-
-    fig.savefig(path, dpi=180, bbox_inches="tight")
-    plt.close(fig)
-
-def draw_surface_3d(path, grid, title):
-    """Save a readable standalone 3D surface plot."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    temperatures = np.linspace(*T_RANGE, grid.shape[0])
-    pressures = np.linspace(*P_RANGE, grid.shape[1])
-    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
+def plot_surface(path: Path, grid: np.ndarray, title: str, contours: bool = False) -> None:
+    """Gera superfície 3D ou mapa de contorno das vazões em uma malha T×P."""
+    ts = np.linspace(*T_RANGE, grid.shape[0])
+    ps = np.linspace(*P_RANGE, grid.shape[1])
+    pg, tg = np.meshgrid(ps, ts)
     fig = plt.figure(figsize=(8, 6))
-    ax = fig.add_subplot(111, projection="3d")
-    surface = ax.plot_surface(
-        pressure_grid, temperature_grid, grid,
-        cmap="viridis", edgecolor="#52677a", linewidth=0.35, antialiased=True,
-    )
-    ax.set_title(title, fontsize=15, fontweight="bold", pad=16)
-    ax.set_xlabel("Pressão (atm)", labelpad=9)
-    ax.set_ylabel("Temperatura (°C)", labelpad=9)
-    ax.set_zlabel("Vazão (m³/s)", labelpad=9)
-    ax.view_init(elev=27, azim=-135)
-    fig.colorbar(surface, ax=ax, shrink=0.68, pad=0.12, label="Vazão (m³/s)")
-    fig.savefig(path, dpi=180, bbox_inches="tight")
-    plt.close(fig)
-
-def draw_contour(path, grid, title):
-    """Save a standalone filled contour plot with labeled level lines."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    temperatures = np.linspace(*T_RANGE, grid.shape[0])
-    pressures = np.linspace(*P_RANGE, grid.shape[1])
-    pressure_grid, temperature_grid = np.meshgrid(pressures, temperatures)
-    fig, ax = plt.subplots(figsize=(8, 6))
-    levels = np.linspace(0, 3, 13)
-    filled = ax.contourf(pressure_grid, temperature_grid, grid, levels=levels, cmap="viridis")
-    lines = ax.contour(pressure_grid, temperature_grid, grid, levels=levels, colors="white", linewidths=0.8)
-    ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
-    ax.set_title(title, fontsize=15, fontweight="bold")
-    ax.set_xlabel("Pressão (atm)")
-    ax.set_ylabel("Temperatura (°C)")
-    fig.colorbar(filled, ax=ax, label="Vazão (m³/s)")
+    if contours:
+        ax = fig.add_subplot(111)
+        imagem = ax.contourf(pg, tg, grid, levels=np.linspace(0, 3, 13), cmap="viridis")
+        linhas = ax.contour(pg, tg, grid, levels=np.linspace(0, 3, 13), colors="white", linewidths=0.7)
+        ax.clabel(linhas, inline=True, fontsize=8, fmt="%.1f")
+        ax.set_xlabel("Pressão (atm)")
+        ax.set_ylabel("Temperatura (°C)")
+        fig.colorbar(imagem, ax=ax, label="Vazão (m³/s)")
+    else:
+        ax = fig.add_subplot(111, projection="3d")
+        imagem = ax.plot_surface(pg, tg, grid, cmap="viridis", edgecolor="#53677a", linewidth=0.25)
+        ax.set_xlabel("Pressão (atm)")
+        ax.set_ylabel("Temperatura (°C)")
+        ax.set_zlabel("Vazão (m³/s)")
+        ax.view_init(elev=27, azim=-135)
+        fig.colorbar(imagem, ax=ax, shrink=0.65, label="Vazão (m³/s)")
+    ax.set_title(title)
     fig.tight_layout()
-    fig.savefig(path, dpi=180, bbox_inches="tight")
+    fig.savefig(path, dpi=170, bbox_inches="tight")
     plt.close(fig)
 
-def draw_lines(path, series, title, xlabel, ylabel, labels):
-    W,H=1050,620; im=Image.new("RGB",(W,H),"white"); d=ImageDraw.Draw(im)
-    x0,y0,x1,y1=105,80,950,500; d.text((60,22),title,font=font(25,True),fill="#102a43")
-    vals=np.concatenate([np.asarray(s[1]) for s in series]); ymin=float(np.nanmin(vals)); ymax=float(np.nanmax(vals));
-    if ymax==ymin:ymax=ymin+1
-    def xy(x,y): return x0+(x-labels[0])/(labels[1]-labels[0])*(x1-x0), y1-(y-ymin)/(ymax-ymin)*(y1-y0)
-    for i in range(6):
-        yy=y0+i*(y1-y0)/5; d.line((x0,yy,x1,yy),fill="#d9e2ec"); d.text((48,yy-10),f"{ymax-i*(ymax-ymin)/5:.2f}",font=font(15),fill="#486581")
-    for i in range(6):
-        xx=x0+i*(x1-x0)/5; d.line((xx,y0,xx,y1),fill="#edf2f7"); d.text((xx-20,y1+10),f"{labels[0]+i*(labels[1]-labels[0])/5:.0f}",font=font(15),fill="#486581")
-    colors=["#087e8b","#d1495b","#6a4c93"]
-    for k,(xs,ys,name) in enumerate(series):
-        pts=[xy(float(x),float(y)) for x,y in zip(xs,ys)]; d.line(pts,fill=colors[k%3],width=4)
-        d.text((x0+20+k*230, y0-38),name,font=font(17,True),fill=colors[k%3])
-    d.text((400,560),xlabel,font=font(19,True),fill="#102a43"); d.text((18,52),ylabel,font=font(18,True),fill="#102a43"); im.save(path)
 
-def run():
-    # Casos de teste e valores esperados transcritos da Tabela 1 do enunciado.
-    tests=[(850,8,1.01),(900,4.5,0.42),(1000,9,1.63),(1100,6,1.70),
-           (1150,10,2.43),(880,11,1.47),(950,7,1.01),(1049,5,1.26),
-           (1089,7,1.74),(1170,9,2.15)]
-    rows=[]
-    for t,p,target in tests:
-        a=mamdani(t,p); b=sugeno(t,p)
-        rows.append([t,p,a,b,target,abs(a-target)/max(abs(target),1e-9)*100,abs(b-target)/max(abs(target),1e-9)*100])
-    write_csv("base_tests.csv",["T_C","P_atm","Mamdani_centroid_m3s","Sugeno_WA_m3s","Expected_flow_m3s","Mamdani_relative_error_pct","Sugeno_relative_error_pct"],rows)
-    errA=np.mean([r[-2] for r in rows]); errB=np.mean([r[-1] for r in rows])
-    # 10 x 10 seguindo o esquema da avaliação: linhas T e colunas P.
-    ts=np.linspace(*T_RANGE,10); ps=np.linspace(*P_RANGE,10)
-    gridA=np.array([[mamdani(t,p) for p in ps] for t in ts]); gridB=np.array([[sugeno(t,p) for p in ps] for t in ts])
-    for name,g in [("matrix_mamdani.csv",gridA),("matrix_sugeno.csv",gridB)]:
-        write_csv(name,[f"P={p:.3f}atm" for p in ps],[[f"T={t:.2f}C",*map(lambda x:f"{x:.6f}",row)] for t,row in zip(ts,g)])
-    draw_surface(OUT/"surface_mamdani.png",gridA,"Mamdani: superfície de vazão (m³/s)")
-    draw_surface(OUT/"surface_sugeno.png",gridB,"Sugeno: superfície de vazão (m³/s)")
-    draw_surface_3d(OUT/"surface3d_mamdani.png",gridA,"Mamdani: superfície 3D de vazão")
-    draw_surface_3d(OUT/"surface3d_sugeno.png",gridB,"Sugeno: superfície 3D de vazão")
-    draw_contour(OUT/"contour_mamdani.png",gridA,"Mamdani: curvas de nível da vazão")
-    draw_contour(OUT/"contour_sugeno.png",gridB,"Sugeno: curvas de nível da vazão")
-    # Five nearby cases; bilinear interpolation on nearest grid cells.
-    nearby=[(855,8.2),(905,4.6),(995,9.2),(1095,6.2),(1155,10.2)]
-    def bilinear(g,t,p):
-        ti=np.searchsorted(ts,t); pi=np.searchsorted(ps,p); i0=max(0,min(8,ti-1)); j0=max(0,min(8,pi-1))
-        tx=(t-ts[i0])/(ts[i0+1]-ts[i0]); py=(p-ps[j0])/(ps[j0+1]-ps[j0])
-        return (1-py)*((1-tx)*g[i0,j0]+tx*g[i0+1,j0])+py*((1-tx)*g[i0,j0+1]+tx*g[i0+1,j0+1])
-    nearrows=[]
-    for t,p in nearby:
-        nearrows.append([t,p,mamdani(t,p),bilinear(gridA,t,p),sugeno(t,p),bilinear(gridB,t,p)])
-    write_csv("nearby_interpolation.csv",["T_C","P_atm","Mamdani_direct","Mamdani_bilinear","Sugeno_direct","Sugeno_bilinear"],nearrows)
-    # Operator and defuzzification sensitivity at representative points.
-    sens=[]; points=[(t,p) for t,p,_ in tests[::2]]
-    for t,p in points:
-        base=mamdani(t,p)
-        sens.append([t,p,base,mamdani(t,p,"product"),mamdani(t,p,"lukasiewicz"),mamdani(t,p,defuzz="mom"),mamdani(t,p,defuzz="som"),mamdani(t,p,defuzz="lom")])
-    write_csv("sensitivity.csv",["T_C","P_atm","min_centroid","product_centroid","lukasiewicz_centroid","min_MOM","min_SOM","min_LOM"],sens)
-    # Monotonicity: finite differences along each fixed axis.
-    monot=[]
-    denseT=np.linspace(800,1200,41); denseP=np.linspace(4,12,41)
-    for model,fn in [("Mamdani",mamdani),("Sugeno",sugeno)]:
-        for p in denseP:
-            vals=np.array([fn(t,p) for t in denseT]); dif=np.diff(vals)
-            for k,dv in enumerate(dif):
-                if dv < -1e-7: monot.append([model,"T",denseT[k],p,dv])
-        for t in denseT:
-            vals=np.array([fn(t,p) for p in denseP]); dif=np.diff(vals)
-            for k,dv in enumerate(dif):
-                if dv < -1e-7: monot.append([model,"P",t,denseP[k],dv])
-    write_csv("nonmonotonic_regions.csv",["model","axis","fixed_or_start_T_C","fixed_or_start_P_atm","delta_V_per_step"],monot)
-    # Stability +/- 1% relative to each base coordinate.
-    stab=[]
-    for model,fn in [("Mamdani",mamdani),("Sugeno",sugeno)]:
-        for t,p in points:
-            base=fn(t,p); perturb=[]
-            for dt,dp in [(-.01,0),(.01,0),(0,-.01),(0,.01)]: perturb.append(fn(t*(1+dt),p*(1+dp)))
-            stab.append([model,t,p,base,min(perturb),max(perturb),max(abs(x-base) for x in perturb)])
-    write_csv("stability.csv",["model","T_C","P_atm","base","min_1pct","max_1pct","max_abs_change"],stab)
-    # Extrapolation: clamp inputs for robust policy; raw fuzzy out-of-range memberships can become unsupported.
-    extra=[]
-    for t,p in [(780,8),(1220,8),(950,3),(950,13),(780,3),(1220,13)]:
-        extra.append([t,p,mamdani(t,p),sugeno(t,p),mamdani(np.clip(t,*T_RANGE),np.clip(p,*P_RANGE)),sugeno(np.clip(t,*T_RANGE),np.clip(p,*P_RANGE))])
-    write_csv("extrapolation.csv",["T_C","P_atm","Mamdani_raw","Sugeno_raw","Mamdani_clipped","Sugeno_clipped"],extra)
-    summary={"MRE_Mamdani_pct":errA,"MRE_Sugeno_pct":errB,"nonmonotonic_step_count":len(monot),"monotonicity_note":"Negative finite differences occur along temperature transitions from 900 to 1000 C for both models; none were found along pressure in the evaluated grid.","base_tests":len(rows),"grid_shape":[10,10],"matrix_rows":"temperature","matrix_columns":"pressure","rule_consequent_constants_m3s":V_CENTERS.tolist()}
-    (OUT/"summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False),encoding="utf-8")
-    print(json.dumps(summary,indent=2,ensure_ascii=False))
+def plot_difference_maps(path: Path, maps: dict[str, np.ndarray], title: str) -> None:
+    """Desenha mapas de calor das diferenças entre métodos em m³/s."""
+    fig, axes = plt.subplots(1, len(maps), figsize=(6 * len(maps), 5), constrained_layout=True)
+    if len(maps) == 1:
+        axes = [axes]
+    limite = max(float(np.nanmax(np.abs(m))) for m in maps.values()) or 1e-9
+    for ax, (nome, dados) in zip(axes, maps.items()):
+        imagem = ax.imshow(dados, origin="lower", aspect="auto", cmap="coolwarm", vmin=-limite, vmax=limite,
+                           extent=[P_RANGE[0], P_RANGE[1], T_RANGE[0], T_RANGE[1]])
+        ax.set_title(nome)
+        ax.set_xlabel("Pressão (atm)")
+        ax.set_ylabel("Temperatura (°C)")
+        fig.colorbar(imagem, ax=ax, label="Diferença (m³/s)")
+    fig.suptitle(title)
+    fig.savefig(path, dpi=170, bbox_inches="tight")
+    plt.close(fig)
 
-if __name__=="__main__": run()
+
+def plot_memberships() -> None:
+    """Gera os gráficos das funções de pertinência de temperatura, pressão e vazão."""
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.5), constrained_layout=True)
+    t = np.linspace(*T_RANGE, 801)
+    p = np.linspace(*P_RANGE, 801)
+    v = np.linspace(*V_RANGE, 601)
+    curvas = [
+        (axes[0], t, [trapmf(t, 800, 800, 850, 900), trimf(t, 850, 950, 1050), trapmf(t, 1000, 1050, 1200, 1200)],
+         ["Baixa", "Média", "Alta"], "Temperatura (°C)"),
+        (axes[1], p, [gaussmf(p, 4, 1), gaussmf(p, 8, 1.5), gaussmf(p, 12, 1)],
+         ["Baixa", "Média", "Alta"], "Pressão (atm)"),
+        (axes[2], v, consequent_sets(v), ["Baixa", "Média baixa", "Média", "Média alta", "Alta"], "Vazão (m³/s)"),
+    ]
+    for ax, eixo, grupos, nomes, rotulo in curvas:
+        for pertinencia, nome in zip(grupos, nomes):
+            ax.plot(eixo, pertinencia, label=nome, linewidth=2)
+        ax.set(xlabel=rotulo, ylabel="Pertinência", ylim=(-0.03, 1.05))
+        ax.grid(alpha=0.2)
+        ax.legend(fontsize=8)
+    fig.savefig(OUT / "membership_functions.png", dpi=170)
+    plt.close(fig)
+
+
+def bilinear(grid: np.ndarray, ts: np.ndarray, ps: np.ndarray, temperatura_c: float, pressao_atm: float) -> float:
+    """Interpola bilinearmente dentro da célula mais próxima da malha T×P."""
+    # searchsorted escolhe o limite superior; limitar índices garante uma célula válida nas bordas.
+    i0 = max(0, min(len(ts) - 2, int(np.searchsorted(ts, temperatura_c)) - 1))
+    j0 = max(0, min(len(ps) - 2, int(np.searchsorted(ps, pressao_atm)) - 1))
+    tx = (temperatura_c - ts[i0]) / (ts[i0 + 1] - ts[i0])
+    py = (pressao_atm - ps[j0]) / (ps[j0 + 1] - ps[j0])
+    return float((1 - py) * ((1 - tx) * grid[i0, j0] + tx * grid[i0 + 1, j0])
+                 + py * ((1 - tx) * grid[i0, j0 + 1] + tx * grid[i0 + 1, j0 + 1]))
+
+
+def save_grid_matrices(ts: np.ndarray, ps: np.ndarray, grids: dict[str, np.ndarray]) -> None:
+    """Grava as matrizes 10×10 com linhas de temperatura e colunas de pressão."""
+    for modelo, grid in grids.items():
+        linhas = [[f"T={t:.2f}C", *[f"{x:.6f}" for x in row]] for t, row in zip(ts, grid)]
+        write_csv(f"matrix_{modelo.lower()}.csv", ["Temperatura / Pressão", *[f"P={p:.3f}atm" for p in ps]], linhas)
+
+
+def analyze_base_tests() -> tuple[list[dict[str, float]], dict[str, object]]:
+    """Calcula previsões, erros dos dez testes da Tabela 1 e medidas agregadas."""
+    rows: list[list[object]] = []
+    records: list[dict[str, float]] = []
+    for number, (t, p, target) in enumerate(TESTS, start=1):
+        a, b = mamdani(t, p), sugeno(t, p)
+        ea = abs(a - target) / abs(target) * 100
+        eb = abs(b - target) / abs(target) * 100
+        rows.append([number, t, p, target, a, b, abs(a-target), ea, abs(b-target), eb])
+        records.append({"teste": number, "temperatura_c": t, "pressao_atm": p, "alvo": target,
+                        "mamdani": a, "sugeno": b, "erro_relativo_mamdani_pct": ea,
+                        "erro_relativo_sugeno_pct": eb})
+    write_csv("base_tests.csv", ["Teste", "T_C", "P_atm", "Esperado_m3s", "Mamdani_m3s", "Sugeno_m3s",
+                                  "Erro_abs_Mamdani_m3s", "Erro_rel_Mamdani_pct", "Erro_abs_Sugeno_m3s",
+                                  "Erro_rel_Sugeno_pct"], rows)
+    summary: dict[str, object] = {}
+    for model, col in [("Mamdani", 7), ("Sugeno", 9)]:
+        errors = [float(row[col]) for row in rows]
+        worst = max(range(len(errors)), key=errors.__getitem__)
+        summary[model] = {
+            "MRE_pct": mean(errors), "MRE_sem_teste_2_pct": mean(errors[:1] + errors[2:]),
+            "mediana_erro_relativo_pct": median(errors), "pior_teste": worst + 1,
+            "pior_erro_relativo_pct": errors[worst],
+        }
+    summary["MRE_diferenca_pontos_percentuais"] = abs(summary["Mamdani"]["MRE_pct"] - summary["Sugeno"]["MRE_pct"])
+    # Contagem de vitórias compara os erros relativos de cada caso, não os valores previstos.
+    wins_a = sum(float(row[7]) < float(row[9]) for row in rows)
+    summary["vitorias_Mamdani"] = wins_a
+    summary["vitorias_Sugeno"] = len(rows) - wins_a
+    summary["teste_2_contexto"] = "900 °C, 4,5 atm: pertinência de temperatura Média=0,5; demais termos de temperatura zero; regra ativa conduz ao consequente Média Baixa (~1,0 m³/s), acima do alvo 0,42 m³/s."
+    return records, summary
+
+
+def analyze_nearby(ts: np.ndarray, ps: np.ndarray, grids: dict[str, np.ndarray], records: list[dict[str, float]]) -> dict[str, object]:
+    """Compara pontos próximos com teste-base, avaliação direta e interpolação da matriz."""
+    rows: list[list[object]] = []
+    report: dict[str, object] = {}
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        absolute_errors: list[float] = []
+        relative_errors: list[float] = []
+        deviations: list[float] = []
+        for test_id, t, p in NEARBY:
+            original = records[test_id - 1]
+            base = float(original[model.lower()])
+            direct = fn(t, p)
+            interp = bilinear(grids[model], ts, ps, t, p)
+            abs_error = abs(interp - direct)
+            rel_error = abs_error / max(abs(direct), 1e-12) * 100
+            delta_base = direct - base
+            absolute_errors.append(abs_error)
+            relative_errors.append(rel_error)
+            deviations.append(abs(delta_base))
+            rows.append([model, test_id, original["temperatura_c"], original["pressao_atm"], base,
+                         t, p, direct, interp, abs_error, rel_error, delta_base])
+        report[model] = {"erro_absoluto_medio_m3s": mean(absolute_errors),
+                         "erro_absoluto_maximo_m3s": max(absolute_errors),
+                         "erro_relativo_medio_pct": mean(relative_errors),
+                         "diferenca_media_ponto_base_m3s": mean(deviations),
+                         "diferenca_maxima_ponto_base_m3s": max(deviations)}
+    write_csv("nearby_interpolation.csv", ["Modelo", "Teste_original", "T_original_C", "P_original_atm",
+        "Saida_item_a_m3s", "T_novo_C", "P_novo_atm", "Direto_novo_m3s", "Bilinear_m3s",
+        "Erro_abs_bilinear_direto_m3s", "Erro_rel_bilinear_direto_pct", "Diferenca_direto_item_a_m3s"], rows)
+    return report
+
+
+def analyze_operators(ts: np.ndarray, ps: np.ndarray) -> dict[str, object]:
+    """Compara mínimo, produto e Łukasiewicz nas malhas para Mamdani e Sugeno."""
+    report: dict[str, object] = {}
+    comparison_rows: list[list[object]] = []
+    grid_rows: list[list[object]] = []
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        baseline = np.array([[fn(t, p, "min") for p in ps] for t in ts])
+        maps: dict[str, np.ndarray] = {}
+        report[model] = {}
+        for op, label in [("product", "produto"), ("lukasiewicz", "lukasiewicz")]:
+            candidate = np.array([[fn(t, p, op) for p in ps] for t in ts])
+            diff = candidate - baseline
+            maps[f"{label} − mínimo"] = diff
+            report[model][label] = metricas(diff.ravel())
+            report[model][label]["celulas_sem_regra_ativa"] = int(np.count_nonzero(~np.isfinite(candidate)))
+        for test_id, (t, p, _) in enumerate(TESTS, start=1):
+            temp, pressure = memberships(t, p)
+            active = {
+                operator: sum(and_operator(float(temp[i]), float(pressure[j]), operator) > 1e-14
+                              for i in range(3) for j in range(3))
+                for operator in ("min", "product", "lukasiewicz")
+            }
+            minimum = fn(t, p, "min")
+            product = fn(t, p, "product")
+            lukasiewicz = fn(t, p, "lukasiewicz")
+            comparison_rows.append([model, test_id, t, p, minimum, product, lukasiewicz,
+                                    abs(product - minimum), abs(lukasiewicz - minimum),
+                                    active["min"], active["product"], active["lukasiewicz"]])
+        selected = [row for row in comparison_rows if row[0] == model]
+        report[model]["casos_base"] = {
+            "produto_diferenca_absoluta_media_m3s": mean(float(row[7]) for row in selected),
+            "lukasiewicz_diferenca_absoluta_media_m3s": mean(float(row[8]) for row in selected),
+            "casos_lukasiewicz_diferenca_ate_0_01_m3s": sum(float(row[8]) <= 0.01 for row in selected),
+            "ativacoes_lukasiewicz_media": mean(float(row[11]) for row in selected),
+        }
+        plot_difference_maps(OUT / f"operator_differences_{model.lower()}.png", maps,
+                             f"Diferença dos operadores E — {model}")
+        grid_rows.extend(
+            [model, t, p, baseline[i, j], fn(t, p, "product"), fn(t, p, "lukasiewicz"),
+             fn(t, p, "product") - baseline[i, j], fn(t, p, "lukasiewicz") - baseline[i, j]]
+            for i, t in enumerate(ts) for j, p in enumerate(ps)
+        )
+    write_csv("operator_comparison_grid.csv", ["Modelo", "T_C", "P_atm", "Minimo_m3s", "Produto_m3s",
+        "Lukasiewicz_m3s", "Dif_produto_minimo_m3s", "Dif_lukasiewicz_minimo_m3s"], grid_rows)
+    write_csv("operator_base_tests.csv", ["Modelo", "Teste", "T_C", "P_atm", "Minimo_m3s", "Produto_m3s",
+        "Lukasiewicz_m3s", "Dif_produto_m3s", "Dif_lukasiewicz_m3s", "Regras_ativas_min", "Regras_ativas_produto",
+        "Regras_ativas_lukasiewicz"], comparison_rows)
+    return report
+
+
+def analyze_defuzzification(ts: np.ndarray, ps: np.ndarray) -> dict[str, object]:
+    """Compara MOM, SOM e LOM ao centróide em toda a matriz 10×10."""
+    rows: list[list[object]] = []
+    report: dict[str, object] = {}
+    for t in ts:
+        for p in ps:
+            centroid = mamdani(t, p)
+            rows.append([t, p, centroid, mamdani(t, p, defuzzificacao="mom"),
+                         mamdani(t, p, defuzzificacao="som"), mamdani(t, p, defuzzificacao="lom")])
+    write_csv("defuzzification_grid.csv", ["T_C", "P_atm", "Centroid_m3s", "MOM_m3s", "SOM_m3s", "LOM_m3s"], rows)
+    array = np.asarray([row[2:] for row in rows], dtype=float).reshape(len(ts), len(ps), 4)
+    for idx, label in enumerate(["MOM", "SOM", "LOM"], start=1):
+        diff = array[:, :, idx] - array[:, :, 0]
+        report[label] = {"diferenca_media_m3s": float(np.mean(diff)),
+                         "diferenca_absoluta_media_m3s": float(np.mean(np.abs(diff))),
+                         "diferenca_absoluta_maxima_m3s": float(np.max(np.abs(diff)))}
+    fig, ax = plt.subplots(figsize=(8, 5))
+    fixed_p = float(ps[5])
+    select = [row for row in rows if math.isclose(float(row[1]), fixed_p)]
+    for index, label in [(2, "Centróide"), (3, "MOM"), (4, "SOM"), (5, "LOM")]:
+        ax.plot([r[0] for r in select], [r[index] for r in select], marker="o", label=label)
+    ax.set(xlabel="Temperatura (°C)", ylabel="Vazão (m³/s)", title=f"Defuzzificação a P={fixed_p:.2f} atm")
+    ax.grid(alpha=0.2)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(OUT / "defuzzification_profile.png", dpi=170)
+    plt.close(fig)
+    return report
+
+
+def analyze_monotonicity(ts: np.ndarray, ps: np.ndarray, grids: dict[str, np.ndarray]) -> dict[str, object]:
+    """Registra quedas densas e violações simultâneas nas direções crescentes."""
+    rows: list[list[object]] = []
+    report: dict[str, object] = {}
+    dense_t = np.linspace(*T_RANGE, 41)
+    dense_p = np.linspace(*P_RANGE, 41)
+    profile_rows: list[list[object]] = []
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        drops: list[float] = []
+        count_t = 0
+        count_p = 0
+        for p in dense_p:
+            values = np.array([fn(t, p) for t in dense_t])
+            for idx, delta in enumerate(np.diff(values)):
+                if delta < -1e-7:
+                    count_t += 1
+                    drops.append(float(-delta))
+                    rows.append([model, "Temperatura", dense_t[idx], p, delta])
+        for t in dense_t:
+            values = np.array([fn(t, p) for p in dense_p])
+            for idx, delta in enumerate(np.diff(values)):
+                if delta < -1e-7:
+                    count_p += 1
+                    drops.append(float(-delta))
+                    rows.append([model, "Pressão", t, dense_p[idx], delta])
+        grid = grids[model]
+        # Cada ponto interior é comparado com o vizinho diagonal de T maior e P maior.
+        joint = grid[1:, 1:] - grid[:-1, :-1]
+        report[model] = {"passos_de_queda_em_T": count_t, "passos_de_queda_em_P": count_p,
+                         "maior_queda_m3s": max(drops, default=0.0),
+                         "queda_media_m3s": mean(drops) if drops else 0.0,
+                         "violacoes_T_e_P_crescentes": int(np.sum(joint < -1e-9)),
+                         "maior_queda_conjunta_m3s": float(max(0, -np.min(joint)))}
+        for p in [5.0, 8.0, 11.0]:
+            for t in np.linspace(900, 1000, 101):
+                profile_rows.append([model, p, t, fn(t, p)])
+    write_csv("nonmonotonic_regions.csv", ["Modelo", "Eixo", "Inicio_T_C", "Inicio_P_atm", "Delta_vazao_m3s"], rows)
+    write_csv("monotonicity_profiles.csv", ["Modelo", "P_atm", "T_C", "Vazao_m3s"], profile_rows)
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for model in ("Mamdani", "Sugeno"):
+        for p in (5.0, 8.0, 11.0):
+            selected = [r for r in profile_rows if r[0] == model and r[1] == p]
+            ax.plot([r[2] for r in selected], [r[3] for r in selected], label=f"{model}, P={p:g}")
+    ax.set(xlabel="Temperatura (°C)", ylabel="Vazão (m³/s)", title="Trecho de transição 900–1000 °C")
+    ax.grid(alpha=0.2)
+    ax.legend(ncol=2, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(OUT / "nonmonotonic_profiles.png", dpi=170)
+    plt.close(fig)
+    return report
+
+
+def analyze_stability(ts: np.ndarray, ps: np.ndarray, grids: dict[str, np.ndarray]) -> dict[str, object]:
+    """Avalia perturbação de ±1% nos dez testes e saltos entre células adjacentes."""
+    rows: list[list[object]] = []
+    report: dict[str, object] = {}
+    threshold = 0.05  # Critério explícito: até 0,05 m³/s é suave; acima disso, sensível.
+    for model, fn in [("Mamdani", mamdani), ("Sugeno", sugeno)]:
+        variations = []
+        for test_id, (t, p, _) in enumerate(TESTS, start=1):
+            base = fn(t, p)
+            outputs = [fn(t * (1 + dt), p * (1 + dp)) for dt, dp in
+                       [(-0.01, 0), (0.01, 0), (0, -0.01), (0, 0.01)]]
+            delta = max(abs(x - base) for x in outputs)
+            classification = "suave" if delta <= threshold else "sensível"
+            variations.append(delta)
+            rows.append([model, test_id, t, p, base, *outputs, delta, classification, threshold])
+        diff_t = np.diff(grids[model], axis=0)
+        diff_p = np.diff(grids[model], axis=1)
+        report[model] = {
+            "maior_variacao_1pct_m3s": max(variations), "media_variacao_1pct_m3s": mean(variations),
+            "limiar_classificacao_m3s": threshold,
+            "pontos_sensiveis": sum(x > threshold for x in variations), "pontos_suaves": sum(x <= threshold for x in variations),
+            "salto_maximo_adjacente_T_m3s": float(np.max(np.abs(diff_t))),
+            "salto_medio_adjacente_T_m3s": float(np.mean(np.abs(diff_t))),
+            "salto_maximo_adjacente_P_m3s": float(np.max(np.abs(diff_p))),
+            "salto_medio_adjacente_P_m3s": float(np.mean(np.abs(diff_p))),
+        }
+    write_csv("stability.csv", ["Modelo", "Teste", "T_C", "P_atm", "Base_m3s", "T_menos1pct", "T_mais1pct",
+        "P_menos1pct", "P_mais1pct", "Maior_variacao_abs_m3s", "Classificacao", "Limiar_m3s"], rows)
+    for model, grid in grids.items():
+        # Salto por aresta em cada uma das duas direções, com coordenadas de origem.
+        for axis, differences in [("T", np.diff(grid, axis=0)), ("P", np.diff(grid, axis=1))]:
+            records = []
+            for i in range(differences.shape[0]):
+                for j in range(differences.shape[1]):
+                    t = ts[min(i + (axis == "P"), len(ts) - 1)]
+                    p = ps[min(j + (axis == "T"), len(ps) - 1)]
+                    records.append((abs(float(differences[i, j])), t, p, float(differences[i, j])))
+            biggest = max(records)
+            report[model][f"maior_salto_{axis}_localizacao"] = {"temperatura_c": biggest[1], "pressao_atm": biggest[2], "delta_m3s": biggest[3]}
+    write_csv("matrix_adjacent_differences.csv", ["Modelo", "Eixo", "Inicio_T_C", "Inicio_P_atm", "Delta_m3s"],
+        [[model, axis, ts[i], ps[j], float(diff[i, j])]
+         for model, grid in grids.items()
+         for axis, diff in [("T", np.diff(grid, axis=0)), ("P", np.diff(grid, axis=1))]
+         for i in range(diff.shape[0]) for j in range(diff.shape[1])])
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8), constrained_layout=True)
+    for row, (model, grid) in enumerate(grids.items()):
+        for col, (axis, diff) in enumerate([("T", np.diff(grid, axis=0)), ("P", np.diff(grid, axis=1))]):
+            ax = axes[row, col]
+            im = ax.imshow(diff, origin="lower", aspect="auto", cmap="coolwarm",
+                           extent=[P_RANGE[0], P_RANGE[1], T_RANGE[0], T_RANGE[1]])
+            ax.set_title(f"{model}: Δ entre vizinhos em {axis}")
+            ax.set_xlabel("Pressão (atm)")
+            ax.set_ylabel("Temperatura (°C)")
+            fig.colorbar(im, ax=ax, label="Δ vazão (m³/s)")
+    fig.savefig(OUT / "stability_adjacent_heatmaps.png", dpi=170, bbox_inches="tight")
+    plt.close(fig)
+    return report
+
+
+def analyze_extrapolation() -> None:
+    """Registra saídas dentro/fora dos universos e saídas após clipping."""
+    rows = []
+    for t, p in [(780, 8), (1220, 8), (950, 3), (950, 13), (780, 3), (1220, 13)]:
+        rows.append([t, p, mamdani(t, p), sugeno(t, p),
+                     mamdani(float(np.clip(t, *T_RANGE)), float(np.clip(p, *P_RANGE))),
+                     sugeno(float(np.clip(t, *T_RANGE)), float(np.clip(p, *P_RANGE)))])
+    write_csv("extrapolation.csv", ["T_C", "P_atm", "Mamdani_bruto_m3s", "Sugeno_bruto_m3s",
+                                     "Mamdani_clipping_m3s", "Sugeno_clipping_m3s"], rows)
+
+
+def write_analysis(summary: dict[str, object]) -> None:
+    """Escreve ANALISE.md com resultados calculados e interpretação dos itens a–j."""
+    a = summary["base_tests"]
+    e = summary["approximation"]
+    f = summary["operators"]
+    g = summary["defuzzification"]
+    h = summary["monotonicity"]
+    i = summary["stability"]
+    mam = a["Mamdani"]
+    sug = a["Sugeno"]
+    text = f'''# Análise dos controladores fuzzy
+
+Autores: Gabriel Marques e Pedro Otávio.
+
+Todos os números abaixo são calculados pelo `fuzzy_control.py` e registrados nos CSVs de `artifacts/`. O mapeamento segue as funções de pertinência e regras transcritas do enunciado. O MRE usa erro relativo absoluto médio sobre os dez alvos da Tabela 1.
+
+## (a) Controladores e resultados de teste
+
+Foram implementados Mamdani (E mínimo, implicação mínimo, agregação máximo e centróide em 1.201 pontos) e Sugeno de ordem zero (mesmos antecedentes e consequentes constantes 0,4; 0,9; 1,5; 2,2; 2,8 m³/s). As dez previsões e erros estão em `artifacts/base_tests.csv`.
+
+## (b) Erro e comparação
+
+| Medida | Mamdani | Sugeno |
+|---|---:|---:|
+| MRE (%) | {mam['MRE_pct']:.2f} | {sug['MRE_pct']:.2f} |
+| MRE sem teste 2 (%) | {mam['MRE_sem_teste_2_pct']:.2f} | {sug['MRE_sem_teste_2_pct']:.2f} |
+| Mediana do erro relativo (%) | {mam['mediana_erro_relativo_pct']:.2f} | {sug['mediana_erro_relativo_pct']:.2f} |
+| Pior caso | teste {mam['pior_teste']} ({mam['pior_erro_relativo_pct']:.2f}%) | teste {sug['pior_teste']} ({sug['pior_erro_relativo_pct']:.2f}%) |
+
+Sugeno tem MRE numericamente menor por {a['MRE_diferenca_pontos_percentuais']:.2f} ponto percentual; a diferença é pequena e os controladores vencem em {a['vitorias_Mamdani']} e {a['vitorias_Sugeno']} testes, respectivamente, portanto o resultado é praticamente um empate. O teste 2 (900 °C, 4,5 atm) é um caso difícil: só o termo Temperatura Média está ativo (grau 0,5), e as regras disponíveis conduzem à Vazão Média Baixa, em torno de 1 m³/s. O alvo 0,42 m³/s não é representável por essa regra. Isso indica incompatibilidade/limitação do dado de referência frente à base dada, não apenas falha numérica do cálculo. Consulte erros individuais em `base_tests.csv`.
+
+## (c) Superfícies e curvas de nível
+
+As superfícies 3D e mapas de contorno foram gerados em `surface3d_*.png` e `contour_*.png`. Eles mostram o mapeamento completo sobre a malha de temperatura e pressão.
+
+## (d) Matrizes de saída
+
+`matrix_mamdani.csv` e `matrix_sugeno.csv` contêm a malha 10×10; linhas representam temperatura e colunas pressão. Os extremos dos universos estão incluídos.
+
+## (e) Aproximação pela matriz
+
+Cinco vizinhos dos casos originais foram avaliados diretamente e por interpolação bilinear. O passo da malha 10×10 é {400/9:.1f} °C e {8/9:.2f} atm, uma grade grossa perto de transições das pertinências.
+
+| Modelo | Erro bilinear médio (m³/s) | Erro máximo (m³/s) | Erro relativo médio (%) | Diferença média ante item (a) (m³/s) |
+|---|---:|---:|---:|---:|
+| Mamdani | {e['Mamdani']['erro_absoluto_medio_m3s']:.4f} | {e['Mamdani']['erro_absoluto_maximo_m3s']:.4f} | {e['Mamdani']['erro_relativo_medio_pct']:.2f} | {e['Mamdani']['diferenca_media_ponto_base_m3s']:.4f} |
+| Sugeno | {e['Sugeno']['erro_absoluto_medio_m3s']:.4f} | {e['Sugeno']['erro_absoluto_maximo_m3s']:.4f} | {e['Sugeno']['erro_relativo_medio_pct']:.2f} | {e['Sugeno']['diferenca_media_ponto_base_m3s']:.4f} |
+
+Os valores são próximos quando a superfície varia suavemente; as maiores discrepâncias aparecem onde regras/pertinências mudam rapidamente. A comparação linha a linha, incluindo o teste-base associado, está em `nearby_interpolation.csv`.
+
+## (f) Sensibilidade ao operador E
+
+O mínimo é comparado com produto e Łukasiewicz em toda a matriz para os dois controladores. Para Mamdani, produto tem média absoluta {f['Mamdani']['produto']['media_absoluta']:.4f}, máximo {f['Mamdani']['produto']['maximo_absoluto']:.4f} e RMS {f['Mamdani']['produto']['rms']:.4f} m³/s; Łukasiewicz tem, nas {f['Mamdani']['lukasiewicz']['celulas_comparaveis']} células com saída definida, média {f['Mamdani']['lukasiewicz']['media_absoluta']:.4f}, máximo {f['Mamdani']['lukasiewicz']['maximo_absoluto']:.4f} e RMS {f['Mamdani']['lukasiewicz']['rms']:.4f} m³/s. Para Sugeno, produto tem média {f['Sugeno']['produto']['media_absoluta']:.4f}, máximo {f['Sugeno']['produto']['maximo_absoluto']:.4f} e RMS {f['Sugeno']['produto']['rms']:.4f}; Łukasiewicz tem média {f['Sugeno']['lukasiewicz']['media_absoluta']:.4f}, máximo {f['Sugeno']['lukasiewicz']['maximo_absoluto']:.4f} e RMS {f['Sugeno']['lukasiewicz']['rms']:.4f} m³/s nas {f['Sugeno']['lukasiewicz']['celulas_comparaveis']} células definidas.
+
+Nos dez casos da Tabela 1, Łukasiewicz ficou a no máximo 0,01 m³/s do mínimo em {f['Mamdani']['casos_base']['casos_lukasiewicz_diferenca_ate_0_01_m3s']} casos Mamdani e {f['Sugeno']['casos_base']['casos_lukasiewicz_diferenca_ate_0_01_m3s']} Sugeno. Em média, somente {f['Mamdani']['casos_base']['ativacoes_lukasiewicz_media']:.1f} das nove regras tiveram força positiva. Isso explica a proximidade em boa parte dos casos: Łukasiewicz zera antecedentes cuja soma não passa de 1, restando poucas regras que definem a saída. Na superfície inteira, porém, a diferença média absoluta é maior e há {f['Mamdani']['lukasiewicz']['celulas_sem_regra_ativa']} células sem saída definida (Mamdani) e {f['Sugeno']['lukasiewicz']['celulas_sem_regra_ativa']} (Sugeno); portanto, a semelhança não vale em todo o universo. Células não definidas são excluídas das métricas e explicitamente contadas. CSVs com valores por célula/caso e mapas: `operator_comparison_grid.csv`, `operator_base_tests.csv` e `operator_differences_*.png`. O produto reduz continuamente ativações intermediárias.
+
+## (g) Defuzzificação
+
+MOM (média dos máximos), SOM (menor máximo) e LOM (maior máximo) foram comparados ao centróide nas 100 células. As diferenças médias absolutas e máximas estão em `summary.json`; os valores de cada célula estão em `defuzzification_grid.csv`. SOM e LOM escolhem extremos do conjunto de máximos, portanto podem produzir mudanças mais bruscas que o centróide; o perfil fixando pressão é `defuzzification_profile.png`.
+
+## (h) Monotonicidade
+
+Na malha densa, Mamdani registrou {h['Mamdani']['passos_de_queda_em_T']} passos de queda ao variar T e {h['Mamdani']['passos_de_queda_em_P']} ao variar P; Sugeno registrou {h['Sugeno']['passos_de_queda_em_T']} e {h['Sugeno']['passos_de_queda_em_P']}. A maior queda foi {h['Mamdani']['maior_queda_m3s']:.5f} m³/s para Mamdani e {h['Sugeno']['maior_queda_m3s']:.5f} m³/s para Sugeno, pequenas frente à faixa total de 3 m³/s. Na região 900–1000 °C, o termo Média da temperatura entra em transição/decresce enquanto a regra Alta ganha força; o mínimo altera os pesos relativos e pode deslocar a saída para baixo. A contagem conjunta de vizinhos com T e P crescentes e vazão decrescente é {h['Mamdani']['violacoes_T_e_P_crescentes']} (Mamdani) e {h['Sugeno']['violacoes_T_e_P_crescentes']} (Sugeno). Essas quedas não inviabilizam por si só o uso, mas a base deve ser ajustada caso monotonicidade seja requisito operacional. Curvas: `nonmonotonic_profiles.png`.
+
+## (i) Estabilidade e sensibilidade
+
+Perturbações de ±1% separadas em temperatura e pressão foram aplicadas aos dez testes. O limite qualitativo adotado é 0,05 m³/s: até esse valor, “suave”; acima, “sensível”. Em Mamdani, {i['Mamdani']['pontos_sensiveis']} pontos foram sensíveis e {i['Mamdani']['pontos_suaves']} suaves; em Sugeno, {i['Sugeno']['pontos_sensiveis']} sensíveis e {i['Sugeno']['pontos_suaves']} suaves. O maior salto em temperatura foi {i['Mamdani']['salto_maximo_adjacente_T_m3s']:.3f} m³/s em Mamdani (T≈{i['Mamdani']['maior_salto_T_localizacao']['temperatura_c']:.1f} °C, P≈{i['Mamdani']['maior_salto_T_localizacao']['pressao_atm']:.1f} atm) e {i['Sugeno']['salto_maximo_adjacente_T_m3s']:.3f} m³/s em Sugeno (T≈{i['Sugeno']['maior_salto_T_localizacao']['temperatura_c']:.1f} °C, P≈{i['Sugeno']['maior_salto_T_localizacao']['pressao_atm']:.1f} atm). Diferenças entre células adjacentes e localizações constam em `matrix_adjacent_differences.csv` e `summary.json`; mapas em `stability_adjacent_heatmaps.png`. Os saltos acompanham as transições das pertinências e a grade de 44,4 °C pode esconder detalhes mais locais. Ruído de sensor pode causar mudanças perceptíveis, então filtragem e validação na resolução do controle são necessárias antes do uso industrial.
+
+## (j) Robustez fora do universo
+
+`extrapolation.csv` compara casos extrapolados sem tratamento e com clipping. Temperatura fora de [800, 1200] °C pode deixar todas as pertinências nulas e resultar em NaN. As gaussianas de pressão têm suporte infinito, então pressão fora de [4, 12] atm ainda pode ativar regras e produzir número. Não houve travamento: clipping às faixas definidas evita NaN, mas deve refletir os limites físicos/sensores da aplicação.
+
+## Conclusão
+
+O mapeamento fuzzy fornece uma estimativa útil para relacionar as entradas à abertura de válvula, mas vazão estimada não é, por si só, comando de abertura. A aplicação exige calibração com dados confiáveis, validação de monotonicidade e segurança, clipping/ tratamento de falhas, consideração de ruído e conversão calibrada entre vazão desejada e posição da válvula. O teste 2 evidencia que os alvos e a base de regras podem não ser compatíveis em todos os pontos.
+'''
+    (ROOT / "ANALISE.md").write_text(text, encoding="utf-8")
+
+
+def run() -> dict[str, object]:
+    """Executa todos os experimentos, gera artefatos e devolve o resumo calculado."""
+    records, base_summary = analyze_base_tests()
+    ts = np.linspace(*T_RANGE, 10)
+    ps = np.linspace(*P_RANGE, 10)
+    grids = {"Mamdani": np.array([[mamdani(t, p) for p in ps] for t in ts]),
+             "Sugeno": np.array([[sugeno(t, p) for p in ps] for t in ts])}
+    save_grid_matrices(ts, ps, grids)
+    for model, grid in grids.items():
+        plot_surface(OUT / f"surface3d_{model.lower()}.png", grid, f"Superfície 3D — {model}")
+        plot_surface(OUT / f"contour_{model.lower()}.png", grid, f"Curvas de nível — {model}", contours=True)
+    plot_memberships()
+    approximation = analyze_nearby(ts, ps, grids, records)
+    operators = analyze_operators(ts, ps)
+    defuzzification = analyze_defuzzification(ts, ps)
+    monotonicity = analyze_monotonicity(ts, ps, grids)
+    stability = analyze_stability(ts, ps, grids)
+    analyze_extrapolation()
+    summary: dict[str, object] = {
+        "MRE_Mamdani_pct": base_summary["Mamdani"]["MRE_pct"],
+        "MRE_Sugeno_pct": base_summary["Sugeno"]["MRE_pct"],
+        "nonmonotonic_steps_by_model": {model: values["passos_de_queda_em_T"] for model, values in monotonicity.items()},
+        "nonmonotonic_step_count": max(values["passos_de_queda_em_T"] for values in monotonicity.values()),
+        "nonmonotonic_rows_total": sum(values["passos_de_queda_em_T"] for values in monotonicity.values()),
+        "base_tests": 10, "grid_shape": [10, 10], "matrix_rows": "temperature",
+        "matrix_columns": "pressure", "rule_consequent_constants_m3s": V_CENTERS.tolist(),
+        "base_tests": base_summary, "base_test_records": records,
+        "approximation": approximation, "operators": operators,
+        "defuzzification": defuzzification, "monotonicity": monotonicity, "stability": stability,
+    }
+    (OUT / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_analysis(summary)
+    print(json.dumps({key: value for key, value in summary.items() if key != "base_test_records"},
+                     indent=2, ensure_ascii=False))
+    return summary
+
+
+if __name__ == "__main__":
+    run()
