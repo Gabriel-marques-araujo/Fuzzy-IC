@@ -268,7 +268,7 @@ def write_csv(
         ``None``. O arquivo é gravado em UTF-8 com BOM.
     """
     with (OUT / nome).open("w", newline="", encoding="utf-8-sig") as arquivo:
-        escritor = csv.writer(arquivo)
+        escritor = csv.writer(arquivo, lineterminator="\n")
         escritor.writerow(cabecalho)
         escritor.writerows(linhas)
 
@@ -881,23 +881,75 @@ def analyze_monotonicity(
         ["Modelo", "P_atm", "T_C", "Vazao_m3s"],
         profile_rows,
     )
-    fig, ax = plt.subplots(figsize=(8, 5))
-    for model in ("Mamdani", "Sugeno"):
-        for p in (5.0, 8.0, 11.0):
+    fig, axes = plt.subplots(
+        2,
+        2,
+        figsize=(12, 8),
+        sharex="col",
+        gridspec_kw={"width_ratios": [2, 1]},
+    )
+    pressure_styles = {
+        5.0: ("tab:blue", "P=5 atm"),
+        8.0: ("tab:orange", "P=8 atm"),
+        11.0: ("tab:green", "P=11 atm"),
+    }
+    model_styles = {
+        "Mamdani": ("-", None),
+        "Sugeno": ("--", "o"),
+    }
+    zoom_values = [row[3] for row in profile_rows if row[1] == 8.0]
+    zoom_margin = max((max(zoom_values) - min(zoom_values)) * 0.15, 1e-6)
+    for row_index, model in enumerate(("Mamdani", "Sugeno")):
+        ax, zoom_ax = axes[row_index]
+        model_values = []
+        for p, (color, label) in pressure_styles.items():
             selected = [r for r in profile_rows if r[0] == model and r[1] == p]
+            values = [r[3] for r in selected]
+            model_values.extend(values)
+            linestyle, marker = model_styles[model]
             ax.plot(
                 [r[2] for r in selected],
-                [r[3] for r in selected],
-                label=f"{model}, P={p:g}",
+                values,
+                color=color,
+                linestyle=linestyle,
+                marker=marker,
+                markevery=10 if marker else None,
+                markersize=3.5,
+                linewidth=1.8 if p == 8.0 else 1.2,
+                label=label,
             )
-    ax.set(
-        xlabel="Temperatura (°C)",
-        ylabel="Vazão (m³/s)",
-        title="Trecho de transição 900–1000 °C",
+        span = max(model_values) - min(model_values)
+        margin = max(span * 0.06, 0.003)
+        ax.set_ylim(min(model_values) - margin, max(model_values) + margin)
+        ax.set_ylabel("Vazão (m³/s)")
+        ax.set_title(model)
+        ax.grid(alpha=0.2)
+        selected = [r for r in profile_rows if r[0] == model and r[1] == 8.0]
+        linestyle, marker = model_styles[model]
+        zoom_ax.plot(
+            [r[2] for r in selected],
+            [r[3] for r in selected],
+            color=pressure_styles[8.0][0],
+            linestyle=linestyle,
+            marker=marker,
+            markevery=10 if marker else None,
+            markersize=3.5,
+            linewidth=1.8,
+        )
+        zoom_ax.set_ylim(
+            min(zoom_values) - zoom_margin, max(zoom_values) + zoom_margin
+        )
+        zoom_ax.set_title("Detalhe ampliado: P=8 atm")
+        zoom_ax.set_ylabel("Vazão (m³/s)")
+        zoom_ax.grid(alpha=0.2)
+        zoom_ax.ticklabel_format(axis="y", style="plain", useOffset=False)
+    axes[-1, 0].set_xlabel("Temperatura (°C)")
+    axes[-1, 1].set_xlabel("Temperatura (°C)")
+    axes[0, 0].legend(
+        title="Pressão", loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=8
     )
-    ax.grid(alpha=0.2)
-    ax.legend(ncol=2, fontsize=8)
-    fig.tight_layout()
+    fig.suptitle("Trecho de transição 900–1000 °C")
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     fig.savefig(OUT / "nonmonotonic_profiles.png", dpi=170)
     plt.close(fig)
     return report
@@ -1197,10 +1249,18 @@ intermediárias.
 ## (g) Defuzzificação
 
 MOM (média dos máximos), SOM (menor máximo) e LOM (maior máximo) foram comparados
-ao centróide nas 100 células. As diferenças médias absolutas e máximas estão em
-`summary.json`; os valores de cada célula estão em `defuzzification_grid.csv`. SOM
-e LOM escolhem extremos do conjunto de máximos, portanto podem produzir mudanças
-mais bruscas que o centróide; o perfil fixando pressão é
+ao centróide nas 100 células. Diferença com sinal positiva indica vazão maior que
+a do centróide; diferença negativa indica vazão menor.
+
+| Método | Diferença média absoluta (m³/s) | Diferença máxima absoluta (m³/s) | Diferença média com sinal (m³/s) |
+|---|---:|---:|---:|
+{chr(10).join(f'| {method} | {values["diferenca_absoluta_media_m3s"]:.3f} | {values["diferenca_absoluta_maxima_m3s"]:.3f} | {values["diferenca_media_m3s"]:+.3f} |' for method, values in summary["defuzzification"].items())}
+
+SOM tende a subestimar e LOM a superestimar a vazão em relação ao centróide,
+conforme as médias com sinal; MOM fica mais próximo. Como SOM e LOM selecionam
+extremos do conjunto de máximos, podem produzir saídas mais bruscas e menos
+adequadas para comandar a abertura de uma válvula do que o centróide. Os valores
+por célula estão em `defuzzification_grid.csv`; o perfil fixando pressão é
 `defuzzification_profile.png`.
 
 ## (h) Monotonicidade
@@ -1211,10 +1271,16 @@ registrou {h["Sugeno"]["passos_de_queda_em_T"]} e
 {h["Sugeno"]["passos_de_queda_em_P"]}. A maior queda foi
 {h["Mamdani"]["maior_queda_m3s"]:.5f} m³/s para Mamdani e
 {h["Sugeno"]["maior_queda_m3s"]:.5f} m³/s para Sugeno, pequenas frente à faixa
-total de 3 m³/s. Na região 900–1000 °C, o termo Média da temperatura entra em
-transição/decresce enquanto a regra Alta ganha força; o mínimo altera os pesos
-relativos e pode deslocar a saída para baixo. A contagem conjunta de vizinhos com T
-e P crescentes e vazão decrescente é {h["Mamdani"]["violacoes_T_e_P_crescentes"]}
+total de 3 m³/s. Na região de 900–1000 °C, somente o termo Média da temperatura
+está ativo: μ_Baixa(T)=μ_Alta(T)=0. Com o conectivo E pelo mínimo, a força de cada
+regra é min(μ_Média(T), μ_P). Nas bordas em que μ_Média(T) fica abaixo das
+pertinências de pressão, esse mínimo limita as regras de forma desigual; a
+mudança dos pesos relativos entre os consequentes Média-Baixa, Média e Média-Alta
+desloca a saída. Os perfis amostrados mostram quedas perto das bordas: entre
+900–911 °C em P=5 atm e 989–1000 °C em P=11 atm; no trecho central, as curvas
+ficam aproximadamente planas, inclusive no perfil P=8 atm. A
+contagem conjunta de vizinhos com T e P crescentes e vazão decrescente é
+{h["Mamdani"]["violacoes_T_e_P_crescentes"]}
 (Mamdani) e {h["Sugeno"]["violacoes_T_e_P_crescentes"]} (Sugeno). Essas quedas não
 inviabilizam por si só o uso, mas a base deve ser ajustada caso monotonicidade seja
 requisito operacional. Curvas: `nonmonotonic_profiles.png`.

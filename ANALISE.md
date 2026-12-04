@@ -100,10 +100,20 @@ intermediárias.
 ## (g) Defuzzificação
 
 MOM (média dos máximos), SOM (menor máximo) e LOM (maior máximo) foram comparados
-ao centróide nas 100 células. As diferenças médias absolutas e máximas estão em
-`summary.json`; os valores de cada célula estão em `defuzzification_grid.csv`. SOM
-e LOM escolhem extremos do conjunto de máximos, portanto podem produzir mudanças
-mais bruscas que o centróide; o perfil fixando pressão é
+ao centróide nas 100 células. Diferença com sinal positiva indica vazão maior que
+a do centróide; diferença negativa indica vazão menor.
+
+| Método | Diferença média absoluta (m³/s) | Diferença máxima absoluta (m³/s) | Diferença média com sinal (m³/s) |
+|---|---:|---:|---:|
+| MOM | 0.123 | 0.530 | +0.060 |
+| SOM | 0.142 | 0.567 | -0.122 |
+| LOM | 0.245 | 0.829 | +0.242 |
+
+SOM tende a subestimar e LOM a superestimar a vazão em relação ao centróide,
+conforme as médias com sinal; MOM fica mais próximo. Como SOM e LOM selecionam
+extremos do conjunto de máximos, podem produzir saídas mais bruscas e menos
+adequadas para comandar a abertura de uma válvula do que o centróide. Os valores
+por célula estão em `defuzzification_grid.csv`; o perfil fixando pressão é
 `defuzzification_profile.png`.
 
 ## (h) Monotonicidade
@@ -114,10 +124,16 @@ registrou 111 e
 0. A maior queda foi
 0.01599 m³/s para Mamdani e
 0.02028 m³/s para Sugeno, pequenas frente à faixa
-total de 3 m³/s. Na região 900–1000 °C, o termo Média da temperatura entra em
-transição/decresce enquanto a regra Alta ganha força; o mínimo altera os pesos
-relativos e pode deslocar a saída para baixo. A contagem conjunta de vizinhos com T
-e P crescentes e vazão decrescente é 0
+total de 3 m³/s. Na região de 900–1000 °C, somente o termo Média da temperatura
+está ativo: μ_Baixa(T)=μ_Alta(T)=0. Com o conectivo E pelo mínimo, a força de cada
+regra é min(μ_Média(T), μ_P). Nas bordas em que μ_Média(T) fica abaixo das
+pertinências de pressão, esse mínimo limita as regras de forma desigual; a
+mudança dos pesos relativos entre os consequentes Média-Baixa, Média e Média-Alta
+desloca a saída. Os perfis amostrados mostram quedas perto das bordas: entre
+900–911 °C em P=5 atm e 989–1000 °C em P=11 atm; no trecho central, as curvas
+ficam aproximadamente planas, inclusive no perfil P=8 atm. A
+contagem conjunta de vizinhos com T e P crescentes e vazão decrescente é
+0
 (Mamdani) e 0 (Sugeno). Essas quedas não
 inviabilizam por si só o uso, mas a base deve ser ajustada caso monotonicidade seja
 requisito operacional. Curvas: `nonmonotonic_profiles.png`.
