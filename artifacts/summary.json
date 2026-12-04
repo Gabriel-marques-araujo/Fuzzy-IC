@@ -7,6 +7,20 @@
   },
   "nonmonotonic_step_count": 111,
   "nonmonotonic_rows_total": 222,
+  "base_test_count": 10,
+  "grid_shape": [
+    10,
+    10
+  ],
+  "matrix_rows": "temperature",
+  "matrix_columns": "pressure",
+  "rule_consequent_constants_m3s": [
+    0.4,
+    0.9,
+    1.5,
+    2.2,
+    2.8
+  ],
   "base_tests": {
     "Mamdani": {
       "MRE_pct": 29.11079389400599,
@@ -25,21 +39,8 @@
     "MRE_diferenca_pontos_percentuais": 0.40760125953207194,
     "vitorias_Mamdani": 5,
     "vitorias_Sugeno": 5,
-    "teste_2_contexto": "900 °C, 4,5 atm: pertinência de temperatura Média=0,5; demais termos de temperatura zero; regra ativa conduz ao consequente Média Baixa (~1,0 m³/s), acima do alvo 0,42 m³/s."
+    "teste_2_contexto": "900 °C, 4,5 atm: pertinência de Temperatura Média=0,5; demais termos de temperatura zero; a regra dominante conduz à Vazão Média Baixa (~1,0 m³/s), acima do alvo de 0,42 m³/s."
   },
-  "grid_shape": [
-    10,
-    10
-  ],
-  "matrix_rows": "temperature",
-  "matrix_columns": "pressure",
-  "rule_consequent_constants_m3s": [
-    0.4,
-    0.9,
-    1.5,
-    2.2,
-    2.8
-  ],
   "base_test_records": [
     {
       "teste": 1,
